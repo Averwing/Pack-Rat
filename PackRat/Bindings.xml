@@ -1,0 +1,5 @@
+<Bindings>
+	<Binding name="PACKRAT_TOGGLE" header="PACKRAT" category="ADDONS">
+		PackRat_Toggle()
+	</Binding>
+</Bindings>

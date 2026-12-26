@@ -1,0 +1,59 @@
+# Pack Rat
+
+Your bags, your bank and your loot in one addon for World of Warcraft: Forever. Stash the pack rat keeps an eye on all of it.
+
+## What it does
+
+- **See your bank anywhere.** Visit a banker once with each character, then look at any of their banks whenever you like.
+- **Know what to get rid of.** Hover an item to see if you should keep it, sell it, auction it or drop it. What to get rid of first says TOSS right on the bag slot.
+- **Never sell an upgrade by mistake.** Gear that is better than what you wear says EQUIP. Hover it to see why it is better for your spec and talents.
+- **Your equipment sets are safe.** Gear saved in a set gets a green check mark and is never marked to sell or toss.
+- **Equip or auction?** See both sides of an upgrade that also sells well.
+- **Your potions are yours.** Food, potions, bandages, spell reagents and keys are never marked to sell, auction or toss.
+- **Reputation items.** Items you can hand in for reputation say REP, and hovering one tells you who takes it and where.
+- **Prices on your bag slots.** See what a vendor pays without visiting one.
+- **Quest items explained.** See which quests use an item and whether you've finished them.
+- **Worth auctioning?** An AH tag marks items that bring clearly more at your faction's auction house, after its cut.
+- **Loot rolls.** See who won what, and look back at past rolls. If you like, turn on Pack Rat's own roll bars, and a banner for the winner.
+- **Your other characters.** Click a name to see their bags and bank on one page.
+- **Shared guild bank.** When a guildmate with Pack Rat opens the guild bank, your copy updates too. Everyone sees how much gold is still needed for the next tab.
+- **Guild bank tools for officers.** See what to keep, toss, auction, disenchant or give away, and why. Sort items into the tab their label asks for.
+- **Stock levels for officers.** See what piles up, runs low or never moves in the guild bank, and set how many to keep.
+- **Raid supplies.** A Raids tab shows what to bring for your role, and what your professions can farm for the guild. Officers see everything the guild needs.
+- **Stash spots things for you.** A small note tells you when the guild bank or your bank has a recipe, an upgrade or a bigger bag for you.
+- **Gear, plainly.** Every stat you gain and lose, judged by your talents, and "Don't equip it" when it's a bad swap.
+- **Best gear.** A tab with the best upgrades you can get now from dungeon and raid bosses and quest rewards, and where each comes from. Crafted and world drops are not listed.
+- **Recipes you can learn.** LEARN marks them in your bags, your bank and the guild bank.
+- **Nothing left unexplained.** Library books, summoning items, holiday items and other odd things tell you what they are for.
+- **Advice at the bank.** Stash stands on your bank window and tells you what to sell and what to get rid of. In a guild he wears its tabard.
+- **Find anything.** Search the bags and banks of all your characters.
+- **A bag for your minimap buttons.** Stash keeps the buttons of your other addons together. Hover the rat on the minimap to get to them; your bank has its own button there.
+- **A quiet warning when your bags are full.** A red mark on your bag icon, with no sound.
+- **Lock slots.** Sorting leaves locked slots alone.
+
+Pack Rat never deletes your items. It sells gray items when you visit a vendor. You can turn that off in the options.
+
+## How to use it
+
+Click the pack rat on your minimap (with the button bag on, press Bank inside it) or type `/packrat`. Right-click it for the options.
+
+## Works best with
+
+- **QuestieDB** for the quest and reputation information (Questie uses it too)
+- **Auctionator** for auction prices. Without it, click Scan beside Stash at the auction house
+
+Everything else works without them.
+
+## Good to know
+
+- Already using LootPocket, ForeverBank or ForeverQuestItems? Type `/packrat import` to copy what they saved, then turn them off so you don't see things twice.
+- A bank shows up after you visit a banker once with that character.
+- Pack Rat was inspired by those three addons. It is written from scratch.
+
+## Install
+
+1. Close WoW.
+2. Copy the `PackRat` folder into `World of Warcraft\_forever_\Interface\AddOns`.
+3. Start the game.
+
+Version 1.1.0. See CHANGELOG.md for what changed.

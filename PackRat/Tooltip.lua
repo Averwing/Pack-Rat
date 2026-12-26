@@ -1,0 +1,155 @@
+-- Extra lines on item tooltips: who owns it, and which quests use it.
+local _, ns = ...
+local MAX_QUESTS = 4
+
+-- Everything Pack Rat adds stands together under its own name, in two columns.
+-- "headed" is set while one tooltip is filled.
+local headed
+local ICON = "|TInterface\\AddOns\\PackRat\\Textures\\Icon:14:14|t "
+local function head(tip)
+    if headed then return end
+    headed = true
+    tip:AddLine(" ")
+    tip:AddLine(ICON .. "Pack Rat", 1, 0.84, 0.48)
+end
+local function row(tip, left, right, r, g, b, r2, g2, b2)
+    head(tip)
+    if right then tip:AddDoubleLine(left, right, r, g, b, r2 or r, g2 or g, b2 or b) else tip:AddLine(left, r, g, b, true) end
+end
+
+local function addOwned(tip, id)
+    local byChar = ns.Storage.Owned(id)
+    if not byChar then return end
+    local all = IsShiftKeyDown()
+    local mode, me = all and "all" or ns.Get("tipMode"), ns.Storage.Me()
+    local list, total = {}, 0
+    for who, n in pairs(byChar) do
+        list[#list + 1] = { who = who, bags = n.bags, bank = n.bank, n = n.bags + n.bank }
+        total = total + n.bags + n.bank
+    end
+    table.sort(list, function(a, b)
+        if (a.who == me) ~= (b.who == me) then return a.who == me end
+        if a.n ~= b.n then return a.n > b.n end
+        return a.who < b.who
+    end)
+    local limit = all and 30 or mode == "top" and 3 or mode == "total" and 0 or mode == "me" and 1 or ns.Get("tipLines")
+    if mode == "me" and list[1].who ~= me then return end
+    for i = 1, math.min(#list, limit) do
+        local entry, parts = list[i], {}
+        if entry.bags > 0 then parts[#parts + 1] = "bags " .. entry.bags end
+        if entry.bank > 0 then
+            local bank = ns.Storage.Char(entry.who).bank
+            parts[#parts + 1] = "bank " .. entry.bank .. (bank and bank.doubt and "?" or "")
+        end
+        row(tip, ns.Storage.ColoredName(entry.who), table.concat(parts, ", "), 1, 1, 1, 0.8, 0.8, 0.8)
+    end
+    if mode == "me" then return end
+    if #list > limit and limit > 0 then row(tip, (#list - limit) .. " more (hold Shift)", nil, 0.6, 0.6, 0.6) end
+    if #list > 1 or mode == "total" then row(tip, "Total owned", total, 0.85, 0.64, 0.25, 1, 1, 1) end
+end
+
+local USE = { clue = "", objective = "", source = "used for ", given = "given for ", starts = "starts " }
+
+local function status(quest)
+    if quest.failed then return "failed", 1, 0.3, 0.3 end
+    if quest.complete then return "ready to turn in", 0.3, 1, 0.3 end
+    if quest.active then return "in your log", 1, 0.82, 0 end
+    if quest.done then return "completed", 0.5, 0.5, 0.5 end
+    if quest.level > (UnitLevel("player") or 1) then return "from level " .. quest.level, 1, 0.4, 0.3 end
+    if quest.locked then return "you need its starting item", 0.6, 0.6, 0.6 end
+    if quest.repeatable then return quest.before and "repeatable, done before" or "repeatable", 0.4, 0.7, 1 end
+    return "not done", 0.8, 0.8, 0.8
+end
+
+local SIDE = { Alliance = "|cff5fa8ff", Horde = "|cffff6050" }
+local function addQuests(tip, id)
+    local all = IsShiftKeyDown()
+    local quests = {}
+    for _, quest in ipairs(ns.Quests.For(id)) do
+        if all or not quest.locked then quests[#quests + 1] = quest end
+    end
+    local limit = all and 15 or MAX_QUESTS
+    local bags, bank = ns.Storage.Mine(id)
+    -- Many repeatable quests of one place (the librams) are one line.
+    local alike = not all and #quests > 2
+    for _, quest in ipairs(quests) do
+        alike = alike and quest.repeatable and not quest.active and quest.zone == quests[1].zone
+    end
+    if alike then
+        row(tip, "|cffffd100!|r " .. #quests .. " quests" .. (quests[1].zone and " in " .. quests[1].zone or ""), "repeatable (hold Shift)", 1, 1, 1, 0.4, 0.7, 1)
+        return
+    end
+    for i, quest in ipairs(quests) do
+        if i > limit then
+            row(tip, ("%d more quests%s"):format(#quests - limit, all and "" or " (hold Shift)"), nil, 0.6, 0.6, 0.6)
+            break
+        end
+        local name = USE[quest.use] .. quest.name .. (quest.side and " " .. SIDE[quest.side] .. "(" .. quest.side .. ")|r" or "") .. (all and " #" .. quest.id or "")
+        local text, r, g, b = status(quest)
+        row(tip, "|cffffd100!|r " .. name, text, 1, 1, 1, r, g, b)
+        local have
+        if quest.use ~= "starts" and quest.use ~= "given" and quest.use ~= "clue" and not quest.done then
+            local color = quest.needed and bags >= quest.needed and "ff4dff4d" or "ffffffff"
+            have = quest.needed and ("have |c%s%d / %d|r"):format(color, bags, quest.needed) or ("have %d"):format(bags)
+            if bank > 0 then have = have .. (" (+%d in bank)"):format(bank) end
+        end
+        if quest.zone or have then row(tip, "   " .. (quest.zone or ""), have, 0.6, 0.6, 0.6) end
+    end
+end
+
+local ADVICE = { keep = { 0.3, 1, 0.3 }, go = { 1, 0.35, 0.3 }, hint = { 1, 0.82, 0 }, auction = { 0.4, 0.75, 1 }, title = { 1, 0.84, 0.48 } }
+
+-- Keep it, sell it or get rid of it: for things in your bags.
+local function addAdvice(tip, id)
+    ns.Quests.talking = true -- all the details, please
+    local fine, rows = pcall(function() return ns.BagFrames.GuildAdvice(tip, id) or ns.Cleanup.Advice(id) or {} end)
+    ns.Quests.talking = false
+    if not fine then error(rows, 0) end
+    for _, line in ipairs(rows) do
+        local c = ADVICE[line[3]]
+        if c then row(tip, line[1], line[2], c[1], c[2], c[3])
+        else row(tip, line[1], line[2], 0.71, 0.66, 0.58, 1, 1, 1) end
+    end
+end
+
+local function decorate(tip, data)
+    if tip ~= GameTooltip and tip ~= ItemRefTooltip then return end
+    local id = data and data.id
+    if not ns.db or not id or ns.Hidden(id) then return end
+    headed = false
+    if ns.Get("tipOwned") then addOwned(tip, id) end
+    local guild = ns.Get("tipGuild") and ns.Guild.Count(id) or 0
+    if guild > 0 then row(tip, "Guild bank", guild, 0.25, 1, 0.25, 0.8, 0.8, 0.8) end
+    if guild > 0 and ns.Get("tipGuildAge") then
+        local age, by = ns.Guild.Age(id)
+        if age then row(tip, "   There for", age, 0.6, 0.6, 0.6, 0.8, 0.8, 0.8) end
+        if by then row(tip, "   Put in by", by, 0.6, 0.6, 0.6, 0.8, 0.8, 0.8) end
+        if ns.GuildTools.Allowed() then
+            local group, says, _, level = ns.GuildTools.Stock(id, guild)
+            for _, g in ipairs(ns.GuildTools.STOCK) do
+                if g[1] == group and (group ~= "new" or level) then row(tip, "   " .. g[2], says, 1, 0.82, 0, 0.8, 0.8, 0.8) end
+            end
+        end
+    end
+    if ns.Get("tipQuests") then addQuests(tip, id) end
+    local says, place = ns.BestGear.From(id)
+    if place then row(tip, says, place, 0.71, 0.66, 0.58, 1, 1, 1) end
+    if ns.Get("tipAdvice") then
+        addAdvice(tip, id)
+        local crates = ns.Quests.Fills(id)
+        if crates then
+            local first = crates[1]
+            row(tip, first.guild and "Fills a guild bank crate" or "Fills your crate", ("%s, it takes %d"):format((ns.Items.Info(first.crate).name or "..."):gsub("^[^:]+:%s*", ""), first.need), 0.3, 1, 0.3)
+        end
+    end
+end
+
+TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tip, data)
+    ns.Safe(decorate, tip, data)
+end)
+
+-- Pressing Shift over an item shows the full lists.
+ns.On("MODIFIER_STATE_CHANGED", function(key)
+    if (key == "LSHIFT" or key == "RSHIFT") and GameTooltip:IsShown() and GameTooltip.RefreshData
+        and GameTooltip.GetItem and GameTooltip:GetItem() then GameTooltip:RefreshData() end
+end)
