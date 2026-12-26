@@ -317,8 +317,16 @@ function Tidy.Start(own, bank)
         C_Container.SortBags()
         return
     end
-    local last, changedAt, filling = nil, GetTime(), false
     sent = {}
+    -- Already in order: say so and leave the marks alone, or they blink for nothing.
+    local slots, busy, special = read(bank)
+    local panel = bank and BankFrame and BankFrame.BankPanel
+    local pageSize = panel and panel.GetMaximumTotalSlotsPerPage and panel:GetMaximumTotalSlotsPerPage()
+    if busy == 0 and #Tidy.Plan(slots, 1, pageSize, special, {}) == 0 then
+        ns.Print(bank and "bank sorted." or "bags sorted.")
+        return
+    end
+    local last, changedAt, filling = nil, GetTime(), false
     local tries, moved, startedAt = {}, 0, GetTime()
     local function step()
         if bank and not ns.Storage.bankOpen then Tidy.Stop("stopped sorting: the bank is closed.") return end

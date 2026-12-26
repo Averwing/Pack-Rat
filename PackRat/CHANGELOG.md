@@ -16,6 +16,7 @@
 - Fixed: your other characters' gold could be saved as 0. Log in once with each to bring it back.
 - Sorting puts materials in your reagent bag, and arrows, bullets and other special things into the quiver, pouch or bag made for them. Each of those bags is put in order too.
 - Sorting puts Soul Shards in your soul bag.
+- Fixed: clicking sort when everything is already in order no longer makes the bags flicker.
 - Safer sorting: items are moved a few at a time, never more than 8 a second, so the server isn't flooded and doesn't disconnect you. A big clean up takes a little longer.
 - Sorting puts quest items at the front, right after your Hearthstone, with the finished ones first.
 - Every bag now gets the same marks as your main bag, the reagent bag and quivers too. The game's bank window also shows REP.
