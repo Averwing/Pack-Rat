@@ -272,13 +272,15 @@ end
 
 -- Take off and landing change the answer at once.
 function Way.Refresh() wipe(journeys) end
+-- The docks and the lines between them, for the departure timer.
+Way.Docks, Way.Lines = DOCKS, LINES
 
 -- The cheapest rides from where you stand to the spot: { { dock, to, kind }, ... }, nil on foot.
 local function plan(spot)
     local land, north, west, map = Way.Standing()
     local goal = place(spot)
-    -- In the air, the way on starts where you will land.
-    local landing = ns.Flights and ns.Flights.Landing()
+    -- In the air, or aboard a zeppelin, the way on starts where you will get off.
+    local landing = ns.Flights and ns.Flights.Landing() or ns.Towers and ns.Towers.RidingTo()
     if landing then
         local down = place(landing)
         if down then land, north, west, map = down.continent, down.north, down.west, landing.map end
@@ -462,8 +464,11 @@ end
 
 -- The points along the way: { continent, north, west }, with .ride where you board.
 -- Walking stretches follow the routes that have been learned.
+local last -- where you were last seen: the game can fall silent for a moment, say in a fight
 local function points(spot)
     local land, north, west = Way.Standing()
+    if land then last = { land, north, west, GetTime() }
+    elseif last and GetTime() - last[4] < 30 then land, north, west = last[1], last[2], last[3] end
     local goal = place(spot)
     if not land or not goal then return nil end
     local list = { { land, north, west } }
@@ -473,6 +478,17 @@ local function points(spot)
         list[1].fly = true
         for _, p in ipairs(ns.Flights.Ahead()) do list[#list + 1] = { p[1], p[2], p[3], fly = true } end
         list[#list + 1] = { down.continent, down.north, down.west }
+    end
+    local aboard = not down and ns.Towers and ns.Towers.RidingTo()
+    local dock = aboard and place(aboard)
+    if dock then -- the rest of the ride first, never back to where you boarded
+        list[1].ride = { kind = "zeppelin", to = aboard }
+        list[#list + 1] = { dock.continent, dock.north, dock.west }
+        local way, on = ns.Towers.Points(aboard.key)
+        if way and on == dock.continent then
+            list[#list].tower = true
+            for i = #way, 1, -1 do list[#list + 1] = { on, way[i][1], way[i][2], tower = i > 1 or nil, towerBottom = i == 1 or nil } end
+        end
     end
     for n, leg in ipairs(Way.Journey(spot) or {}) do
         local a, b = place(leg.dock), place(leg.to)
@@ -484,7 +500,9 @@ local function points(spot)
             if up and ns.Towers.IsTower(up) then
                 local prev = list[#list]
                 if n == 1 and prev and ns.Towers.Inside(up, prev[1], prev[2], prev[3]) then prev.tower = true end
-                local way, land = ns.Towers.Points(up)
+                local way, land
+                if n == 1 and not dock and prev then way, land = ns.Towers.Ahead(up, prev[1], prev[2], prev[3])
+                else way, land = ns.Towers.Points(up) end
                 for _, p in ipairs(land == a.continent and way or {}) do list[#list + 1] = { a.continent, p[1], p[2], tower = true } end
             end
             list[#list + 1] = { a.continent, a.north, a.west, ride = leg, fly = flight and true or nil }
@@ -511,11 +529,16 @@ local function points(spot)
         -- A walking way round hills and walls comes first; learned routes otherwise.
         local path = walking and ns.Paths and ns.Paths.Walk(point[1], point[2], point[3], to[2], to[3])
         if path then
-            for j = 1, #path - 1 do full[#full + 1] = { point[1], path[j][1], path[j][2] } end
+            for j = 1, #path - 1 do
+                -- Not round and round the foot of a zeppelin tower: straight on from there.
+                if ns.Towers and ns.Towers.AtFoot(point[1], path[j][1], path[j][2]) then break end
+                full[#full + 1] = { point[1], path[j][1], path[j][2] }
+            end
         elseif walking and ns.Trails then
             local route = ns.Trails.Route(point[1], point[2], point[3], to[2], to[3])
             local from = #full
             for _, turn in ipairs(route or {}) do
+                if ns.Towers and ns.Towers.AtFoot(point[1], turn[1], turn[2]) then break end
                 full[#full + 1] = { point[1], turn[1], turn[2] }
             end
             -- Where nobody has walked, the dots show the direction only: mark them so.

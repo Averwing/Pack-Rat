@@ -29,9 +29,25 @@ local function busy()
     return false
 end
 
+-- Conjured things vanish when you log out, so there's no stock of them to keep.
+local madeByMagic = {}
+local function conjured(id, name)
+    if madeByMagic[id] ~= nil then return madeByMagic[id] end
+    local mark = ITEM_CONJURED or "Conjured Item"
+    local data = C_TooltipInfo and C_TooltipInfo.GetItemByID and C_TooltipInfo.GetItemByID(id)
+    for _, line in ipairs(data and data.lines or {}) do
+        local text = line.leftText
+        if text and not ns.Hidden(text) and text == mark then madeByMagic[id] = true return true end
+    end
+    if name and name:find("^Conjured ") then madeByMagic[id] = true return true end
+    if data and data.lines and #data.lines > 1 and name then madeByMagic[id] = false end
+    return false
+end
+
 local function watched(id)
     local item = ns.Items.Info(id)
     if not item or item.class ~= CONSUMABLE or (item.quality or 1) < 1 then return false end
+    if conjured(id, item.name) then return false end
     if ns.Quests and ns.Quests.Purpose and ns.Quests.Purpose(id) then return false end
     return true
 end
@@ -89,7 +105,7 @@ local function scan()
     local quiet = busy()
     for id, peak in pairs(s.peak) do
         local n = counts[id] or 0
-        if peak >= MIN_STOCK and n <= limit(peak) and not s.warned[id] and last and (last[id] or 0) > n and not quiet then
+        if peak >= MIN_STOCK and n <= limit(peak) and not s.warned[id] and last and (last[id] or 0) > n and not quiet and watched(id) then
             s.warned[id] = true
             warn(id, n)
         end
@@ -102,22 +118,142 @@ ns.On("PLAYER_ENTERING_WORLD", scanSoon)
 
 -- What this character can make, read when a profession window opens, so alts are known too.
 local function readCrafts()
-    if not (ns.db and GetNumTradeSkills and GetTradeSkillItemLink and GetTradeSkillInfo) then return end
+    local T = C_TradeSkillUI
+    if not (ns.db and T and T.GetRecipeInfo and T.GetRecipeSchematic and T.GetBaseProfessionInfo) then return end
+    -- Someone else's window says nothing about what you can make.
+    if T.IsTradeSkillLinked and T.IsTradeSkillLinked() or T.IsTradeSkillGuild and T.IsTradeSkillGuild()
+        or T.IsTradeSkillGuildMember and T.IsTradeSkillGuildMember() or T.IsNPCCrafting and T.IsNPCCrafting() then return end
     local char = ns.Storage.Char()
-    local trade = GetTradeSkillLine and GetTradeSkillLine()
-    if not char or not trade or trade == "UNKNOWN" then return end
-    char.crafts = char.crafts or {}
-    for i = 1, GetNumTradeSkills() or 0 do
-        local _, kind = GetTradeSkillInfo(i)
-        if kind ~= "header" then
-            local link = GetTradeSkillItemLink(i)
-            local id = link and ns.Items.IDFromLink(link)
-            if id then char.crafts[id] = trade end
+    local base = T.GetBaseProfessionInfo()
+    local trade = base and base.professionName
+    if not char or not trade or trade == "" then return end
+    local ids = T.GetAllRecipeIDs and T.GetAllRecipeIDs() or T.GetFilteredRecipeIDs and T.GetFilteredRecipeIDs() or {}
+    for _, recipe in ipairs(ids) do
+        ns.Breathe()
+        local info = T.GetRecipeInfo(recipe)
+        if info and info.learned then
+            local fine, plan = pcall(T.GetRecipeSchematic, recipe, false)
+            local made = fine and plan and plan.outputItemID
+            if made then
+                char.crafts = char.crafts or {}
+                char.crafts[made] = trade
+            end
         end
     end
 end
-ns.On("TRADE_SKILL_SHOW", function() ns.Safe(readCrafts) end)
-ns.On("TRADE_SKILL_UPDATE", function() ns.Safe(readCrafts) end)
+local craftsSoon = ns.Debounce(1.5, function() ns.Slowly("crafts", readCrafts) end)
+for _, event in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED" }) do ns.On(event, craftsSoon) end
+
+---------------------------------------------------------------- Stash's reminder at login
+local SHOWN = 3
+local note
+
+local function bags()
+    local counts = {}
+    for _, bag in ipairs(ns.Items.BagContainers()) do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            if info and info.itemID then counts[info.itemID] = (counts[info.itemID] or 0) + (info.stackCount or 1) end
+        end
+    end
+    return counts
+end
+
+-- Where to get more, in a few words.
+local function from(id, left)
+    local all = C_Item.GetItemCount and C_Item.GetItemCount(id, true) or left
+    if (all or left) > left then return "in your bank" end
+    local who = makers(id)[1]
+    if who and who.me then return "make it with " .. who.trade end
+    if who then return ns.Storage.ColoredName(who.who) .. " can make it" end
+    return "auction house or vendor"
+end
+
+local function card(low, lines)
+    if not (ns.Get("mascot") and ns.Mascot and ns.W) then return end
+    local W = ns.W
+    if not note then
+        note = CreateFrame("Button", nil, UIParent)
+        note:SetSize(360, 78)
+        note:SetPoint("TOP", 0, -140)
+        note:SetFrameStrata("HIGH")
+        note:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        local back = note:CreateTexture(nil, "BACKGROUND")
+        back:SetAllPoints()
+        back:SetColorTexture(0.075, 0.06, 0.05, 0.94)
+        note.pet = ns.Mascot.Sit(note, 62)
+        note.pet:SetPoint("LEFT", 4, 1)
+        note.title = W.Text(note, "label")
+        note.title:SetPoint("TOPLEFT", 74, -8)
+        note.title:SetText("Stash: time to restock!")
+        note.rows = {}
+        for i = 1, SHOWN do
+            local row = W.Text(note, "faint")
+            row:SetPoint("TOPLEFT", 74, -12 - 15 * i)
+            row:SetWidth(278)
+            row:SetJustifyH("LEFT")
+            row:SetWordWrap(false)
+            note.rows[i] = row
+        end
+        note:SetScript("OnClick", function(self, button)
+            -- Right-click: you don't keep these any more.
+            if button == "RightButton" then
+                local s = store()
+                if s then for _, id in ipairs(self.ids) do s.peak[id], s.warned[id] = nil, nil end end
+                ns.Print("Stash won't remind you about those again, until you carry " .. MIN_STOCK .. " or more.")
+            end
+            self:Hide()
+        end)
+        note:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:AddLine("Click: close")
+            GameTooltip:AddLine("Right-click: stop reminding me about these", 0.7, 0.7, 0.7)
+            GameTooltip:Show()
+        end)
+        note:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+    note.ids = {}
+    for i = 1, SHOWN do
+        note.rows[i]:SetText(lines[i] or "")
+        if low[i] then note.ids[#note.ids + 1] = low[i].id end
+    end
+    note:Show()
+    C_Timer.After(30, function() if note:IsShown() and not (note.IsMouseOver and note:IsMouseOver()) then note:Hide() end end)
+end
+
+function Low.Login()
+    if not ns.db or not ns.Get("lowWarn") then return end
+    local s = store()
+    if not s then return end
+    local counts, low = bags(), {}
+    for id, peak in pairs(s.peak) do
+        local n = counts[id] or 0
+        if peak >= MIN_STOCK and n <= limit(peak) and watched(id) then low[#low + 1] = { id = id, n = n } end
+    end
+    if #low == 0 then return end
+    table.sort(low, function(a, b)
+        if a.n ~= b.n then return a.n < b.n end
+        return a.id < b.id
+    end)
+    local lines, said = {}, {}
+    for i = 1, math.min(#low, SHOWN) do
+        local id, n = low[i].id, low[i].n
+        local name = ns.Items.Info(id).name or ("item " .. id)
+        lines[i] = ("%s (%s): %s"):format(name, n == 0 and "out" or (n .. " left"), from(id, n))
+        said[i] = lines[i]
+        s.warned[id] = true
+    end
+    local more = #low - #said
+    ns.Print("Stash checked your bags. Restock: " .. table.concat(said, "; ") .. (more > 0 and ("; and %d more."):format(more) or "."))
+    card(low, lines)
+end
+
+local greeted
+ns.On("PLAYER_ENTERING_WORLD", function()
+    if greeted then return end
+    greeted = true
+    C_Timer.After(10, function() ns.Safe(Low.Login) end) -- bags and names settle first
+end)
 
 -- Forget the stocks, so warnings start fresh.
 function Low.Forget()

@@ -59,7 +59,7 @@ local function guess(link, id)
     return level >= lowest + GUESS_LEVELS and { guess = true, level = level, worn = lowest } or nil
 end
 
-ns.On("PACKRAT_SETTING", function(key) if key == "upgradeLighter" or key == "judgeAs" then forget() end end)
+ns.On("PACKRAT_SETTING", function(key) if key == "upgradeLighter" or key == "judgeAs" or key == "offSpec" then forget() end end)
 
 ---------------------------------------------------------------- the answer
 -- For an item in the bags: Judge.lua's answer when it is an upgrade (kind "equip" or

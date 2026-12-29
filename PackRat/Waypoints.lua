@@ -176,6 +176,8 @@ local function forget(w)
     if not i then return false end
     table.remove(list, i)
     stopIfGuiding(w)
+    local offered = ns.Places.Offered and ns.Places.Offered()
+    if offered and offered.waypoint == w.id then ns.Places.Stop() end
     save()
     refresh()
     return true
@@ -185,19 +187,23 @@ local function clearAll()
     local count = #list
     if active then stopIfGuiding(active) end
     wipe(list)
+    local offered = ns.Places.Offered and ns.Places.Offered()
+    if offered and offered.waypoint then ns.Places.Stop() end
     save()
     refresh()
     return count
 end
 
--- The next one to head for: the closest on this continent, or the newest.
+-- The one to suggest next: the closest in your zone, then on this continent, then the newest.
 local function closest()
-    local best, bestYards
+    local mine = C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    local best, bestYards, here, hereYards
     for _, w in ipairs(list) do
         local yards = distance(w)
         if yards and (not bestYards or yards < bestYards) then best, bestYards = w, yards end
+        if w.map == mine and (not hereYards or (yards or 1e9) < hereYards) then here, hereYards = w, yards or 1e9 end
     end
-    return best or list[#list]
+    return here or best or list[#list]
 end
 
 ---------------------------------------------------------------- pins
@@ -465,7 +471,11 @@ ns.On("PLAYER_LOGIN", function()
             ns.Print("You reached " .. done.name .. ".")
             forget(done)
             local after = closest()
-            if after then go(after) end
+            if after then
+                ns.Print("Next, if you like: " .. describe(after) .. ".")
+                ns.Places.Offer(spotOf(after), "You reached " .. done.name .. ". This could be next.",
+                    function() if index(after) then go(after) end end)
+            end
         end
     end)
     if WorldMapFrame and WorldMapFrame.HookScript then

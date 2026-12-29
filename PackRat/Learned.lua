@@ -307,3 +307,66 @@ function Learned.Forget()
     if ns.db then ns.db.finds = {} end
     fresh, round, heardAt, heardNew = {}, {}, {}, {}
 end
+
+---------------------------------------------------------------- a newer Pack Rat
+-- An add-on can't ask CurseForge, so Pack Rats tell each other their version.
+local VERSION = "PackRatVer"
+local told, round = false, 0
+
+local function number(text)
+    local a, b, c = tostring(text):match("^(%d%d?)%.(%d%d?)%.(%d%d?)$")
+    return a and tonumber(a) * 10000 + tonumber(b) * 100 + tonumber(c) or nil
+end
+
+local function own()
+    local read = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+    return read and read("PackRat", "Version")
+end
+
+local function newer(text)
+    local theirs, ours = number(text), number(own())
+    return theirs and ours and theirs > ours
+end
+
+local function sayNewer(text)
+    if told or not ns.Get("updateTell") or not newer(text) then return end
+    told = true
+    ns.Print(("Pack Rat %s is out, you have %s. Update it in the CurseForge app."):format(text, own()))
+end
+
+function Learned.HeardVersion(text)
+    if not newer(text) then return false end
+    if ns.db and (number(ns.db.newest) or 0) < number(text) then ns.db.newest = text end
+    sayNewer(text)
+    return true
+end
+
+function Learned.SendVersion()
+    local mine = own()
+    if not mine or InCombatLockdown() or (IsInInstance and IsInInstance())
+        or not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
+    local channels = {}
+    if IsInGuild and IsInGuild() then channels[#channels + 1] = "GUILD" end
+    if IsInGroup and IsInGroup() then channels[#channels + 1] = IsInRaid and IsInRaid() and "RAID" or "PARTY" end
+    channels[#channels + 1] = "YELL"
+    round = round % #channels + 1
+    pcall(C_ChatInfo.SendAddonMessage, VERSION, mine, channels[round])
+end
+
+local waited, clock = 240, CreateFrame("Frame") -- first one after a minute, then every five
+clock:SetScript("OnUpdate", function(_, elapsed)
+    waited = waited + (elapsed or 0)
+    if waited < 300 then return end
+    waited = 0
+    if ns.db then ns.Safe(Learned.SendVersion) end
+end)
+
+ns.On("PLAYER_LOGIN", function()
+    if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(VERSION) end
+    C_Timer.After(12, function() if ns.db and ns.db.newest then sayNewer(ns.db.newest) end end)
+end)
+
+ns.On("CHAT_MSG_ADDON", function(prefix, text)
+    if ns.Hidden(prefix) or ns.Hidden(text) or prefix ~= VERSION then return end
+    Learned.HeardVersion(text)
+end)

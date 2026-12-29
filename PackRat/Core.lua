@@ -49,6 +49,8 @@ ns.defaults = {
     gearOrder = "ease", gearShow = "all",           -- mark which quest reward to take
     upgradeHint = true,          -- mark gear that is better than what is worn
     judgeAs = "auto",            -- gear: what your talents say, or tank, healer, damage, spells
+    offSpec = "auto",            -- second spec: ask the game, none, or what you say
+    updateTell = true,           -- say when another player has a newer Pack Rat
     upgradeLighter = false,      -- also cloth for a leather wearer, leather for a plate wearer...
     repeatHue = true,            -- light blue frame on items for repeatable quests
     storedHue = false,           -- ... also on crafting materials in the bank and in their own bags

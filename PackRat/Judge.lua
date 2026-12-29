@@ -54,8 +54,8 @@ local NAMES = { tank = "tanking", paladinTank = "tanking", bear = "tanking", fer
     ret = "melee damage", rogue = "melee damage", hunter = "ranged damage", enhance = "melee damage", healer = "healing", caster = "spell damage" }
 local function isTank(role) return role == "tank" or role == "paladinTank" or role == "bear" end
 
--- What to weigh: { role, name (the tree), weights, talents }. other: for the tree
--- you have the second most points in, if it is another job.
+-- What to weigh: { role, name (the tree), weights, talents }. other: for your second
+-- spec, when you have one and it is another job.
 local STATS = { str = "strength", agi = "agility", sta = "stamina", int = "intellect", spi = "spirit", armor = "armor" }
 local function build(role, name, mine)
     local weights = {}
@@ -75,23 +75,33 @@ function Judge.Me()
     local _, class = UnitClass("player")
     local mine = ns.Why.Talents()
     local asked = ASKED[ns.Get("judgeAs")]
-    if asked and asked[class] then return build(asked[class], nil, mine) end
-    local role = mine and mine.main and TREES[class] and TREES[class][mine.main]
-    return build(role or USUAL[class] or "melee", role and mine.name or nil, mine)
+    local role = asked and asked[class]
+    local me
+    if role then me = build(role, nil, mine)
+    else
+        role = mine and mine.main and TREES[class] and TREES[class][mine.main]
+        me = build(role or USUAL[class] or "melee", role and mine.name or nil, mine)
+    end
+    me.sure = role ~= nil -- from your talents or your own choice, not a guess
+    return me
 end
 
 local function other(me)
-    local mine = me.talents
-    if not mine or not mine.main or ns.Get("judgeAs") ~= "auto" then return nil end
     local _, class = UnitClass("player")
-    local i, most, second = 0, 9, nil
-    for points in mine.points:gmatch("%d+") do
-        i = i + 1
-        if i ~= mine.main and tonumber(points) > most then most, second = tonumber(points), i end
+    local choice = ns.Get("offSpec")
+    local role, name, mine
+    if choice == "auto" then
+        mine = ns.Get("judgeAs") == "auto" and ns.Why.Second() or nil
+        if not mine or not mine.main then return nil end
+        role = TREES[class] and TREES[class][mine.main]
+        name = mine.name
+    else
+        role = ASKED[choice] and ASKED[choice][class] -- "none" has no entry
     end
-    local role = second and TREES[class] and TREES[class][second]
     if not role or role == me.role then return nil end
-    return build(role, mine.trees and mine.trees[second] or NAMES[role])
+    local alt = build(role, name, mine or me.talents)
+    alt.sure = true
+    return alt
 end
 
 ---------------------------------------------------------------- scoring
@@ -227,6 +237,10 @@ local function weigh(me, link, id)
         elseif (change.sta or 0) < 0 and out.kind == "equip" then
             out.kind = "trade"
         end
+    end
+    if place == "INVTYPE_SHIELD" and me.sure and (me.role == "ret" or me.role == "melee") then
+        out.kind, out.gain = "no", math.min(out.gain, 0)
+        out.notes[#out.notes + 1] = "a damage spec wants a two-handed weapon or a second weapon, not a shield"
     end
     if not ns.Get("upgradeLighter") and lighter(me, id, link) then
         out.kind = "no"

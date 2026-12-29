@@ -105,6 +105,13 @@ local ride         -- { from = key, at = time }
 local landed       -- { key, continent, list, at }
 local was          -- the look before
 function Towers.Riding() return ride ~= nil end
+-- The dock the zeppelin you're on is going to, while you're aboard.
+function Towers.RidingTo()
+    if not ride then return nil end
+    local to = other(ride.from)
+    local d = DOCKS[to]
+    return d and { map = d.map, x = d.x, y = d.y, name = d.place, key = to }
+end
 
 local function placeAt(continent, north, west)
     local all = docks()
@@ -125,7 +132,8 @@ local function nearestDock(continent, north, west, within, place)
 end
 
 function Towers.Watch()
-    if not ns.db or not UnitPosition or not ns.Get("trailLearn") then return end
+    if not ns.db or not UnitPosition then return end
+    local learn = ns.Get("trailLearn") -- riding is noticed either way; ways up are only kept when learning
     local north, west, _, continent = UnitPosition("player")
     if ns.Hidden(north) or ns.Hidden(west) or ns.Hidden(continent) or not north then was = nil return end
     local speed = GetUnitSpeed and GetUnitSpeed("player")
@@ -143,6 +151,9 @@ function Towers.Watch()
         if not still and d and d.continent == continent and apart(d.north, d.west, north, west) <= 60 and now - ride.at >= 20 then
             landed = { key = to, continent = continent, list = { { north, west } }, at = now }
             ride = nil
+        -- Never left: still walking where you boarded, long after it should have gone.
+        elseif not still and now - ride.at > 30 and Towers.Dock(ride.from).continent == continent
+            and apart(Towers.Dock(ride.from).north, Towers.Dock(ride.from).west, north, west) <= 40 then ride = nil
         elseif now - ride.at > 600 then ride = nil end
         return
     end
@@ -151,7 +162,7 @@ function Towers.Watch()
         if from then
             local steps = walked.place == DOCKS[from].place and walked.list or {}
             -- The way up: from where you came within the tower's reach to where you stood on board.
-            if #steps >= LEAST then save(from, continent, steps) end
+            if learn and #steps >= LEAST then save(from, continent, steps) end
             ride, walked, landed = { from = from, at = now }, {}, nil
         end
         return
@@ -161,7 +172,7 @@ function Towers.Watch()
         if not Towers.Inside(landed.key, continent, north, west) or now - landed.at > 90 then
             local list = {}
             for i = #landed.list, 1, -1 do list[#list + 1] = landed.list[i] end
-            if not own(landed.key) then save(landed.key, landed.continent, list) end
+            if learn and not own(landed.key) then save(landed.key, landed.continent, list) end
             landed = nil
         elseif not still then
             local last = landed.list[#landed.list]
@@ -191,6 +202,44 @@ end)
 ---------------------------------------------------------------- the arrow at the tower
 local progress = {} -- [key] = the point of the way up you have reached
 
+-- How far up the way you are, moving on only upwards so the dots and arrow never turn back.
+local function reached(key, list, north, west)
+    local at = progress[key]
+    if not at then
+        local near
+        for _, p in ipairs(list) do
+            local far = apart(p[1], p[2], north, west)
+            if not near or far < near then near = far end
+        end
+        for i, p in ipairs(list) do -- from the ground you're at the bottom: the lowest that fits
+            if apart(p[1], p[2], north, west) <= near + 4 then at = i break end
+        end
+    else
+        local best, near = at, apart(list[at][1], list[at][2], north, west)
+        for i = at + 1, math.min(at + 4, #list) do
+            local far = apart(list[i][1], list[i][2], north, west)
+            if far < near then best, near = i, far end
+        end
+        at = best
+    end
+    progress[key] = at
+    return at
+end
+
+-- The part of the way up still ahead of you: all of it from outside the tower.
+function Towers.Ahead(key, continent, north, west)
+    local list, land = Towers.Points(key)
+    if not list or land ~= continent or not Towers.Inside(key, continent, north, west) then return list, land end
+    local out = {}
+    for i = reached(key, list, north, west) + 1, #list do out[#out + 1] = list[i] end
+    return out, land
+end
+
+-- Is this spot at the foot of (or on) any zeppelin tower?
+function Towers.AtFoot(continent, north, west)
+    return placeAt(continent, north, west) ~= nil
+end
+
 -- Where to point while heading for a tower dock: north, west and words; or nil, words for text only.
 function Towers.Guide(key, continent, north, west)
     local d = Towers.Dock(key)
@@ -203,25 +252,7 @@ function Towers.Guide(key, continent, north, west)
         return d.north, d.west, "Head for the zeppelin tower."
     end
     if list then
-        local at = progress[key]
-        if not at then
-            local near
-            for _, p in ipairs(list) do
-                local far = apart(p[1], p[2], north, west)
-                if not near or far < near then near = far end
-            end
-            for i, p in ipairs(list) do -- from the ground you're at the bottom: the lowest that fits
-                if apart(p[1], p[2], north, west) <= near + 4 then at = i break end
-            end
-        else
-            local best, near = at, apart(list[at][1], list[at][2], north, west)
-            for i = at + 1, math.min(at + 4, #list) do
-                local far = apart(list[i][1], list[i][2], north, west)
-                if far < near then best, near = i, far end
-            end
-            at = best
-        end
-        progress[key] = at
+        local at = reached(key, list, north, west)
         local last = list[#list]
         if at >= #list - 1 and apart(last[1], last[2], north, west) <= 6 then
             return nil, nil, ("Wait here for the zeppelin to %s."):format(to)

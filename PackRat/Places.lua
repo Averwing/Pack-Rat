@@ -130,6 +130,7 @@ end
 -- A mark is only there while you look at the map. Tracking keeps it, and shows the way.
 local pin, button, marked, tracked, waypoint
 local guide, place, stopTracking, makePin, line
+local offer -- { spot, take } while a next place is only suggested
 
 -- The game's own map mark too, where this client has one: only while tracking, and never
 -- over a mark that someone else set (you, or another add-on such as Long Overdue).
@@ -201,6 +202,13 @@ function Places.Way(at)
     zone = zone and zone.name
     local land, north, west = world(at.map, at.x / 100, at.y / 100)
     local mine, myNorth, myWest = standing()
+    local aboard = ns.Towers and ns.Towers.RidingTo()
+    if aboard then -- on the zeppelin: no arrow, nothing pointing back
+        words[#words + 1] = "On the zeppelin to " .. aboard.name .. ". I'll pick up when you land."
+        local after = ns.MapPath.Journey(at)
+        if after then words[#words + 1] = "After landing: " .. ns.MapPath.Directions(after) end
+        return { words = table.concat(words, "\n") }
+    end
     local landing = ns.Flights and ns.Flights.Landing()
     if landing then -- in the air: nothing to steer, only what comes after
         words[#words + 1] = "Flying to " .. landing.name .. "."
@@ -306,7 +314,7 @@ local function steer()
     guide:SetHeight(way.words ~= "" and math.max(128, 80 + tall) or 96)
 end
 
-local function showGuide()
+local function makeGuide()
     local W = ns.W
     if not guide then
         guide = W.Panel("PackRatGuide")
@@ -337,13 +345,18 @@ local function showGuide()
         guide.words:SetWidth(256)
         guide.words:SetJustifyH("LEFT")
         guide.words:SetWordWrap(true)
-        -- Closes it: the X, or a right-click anywhere on it. Drag it to move it.
+        -- Only the X closes it. Drag it to move it.
         guide.close = W.Close(guide)
         -- In the same place as Long Overdue's: on the top edge, at the right end.
         guide.close:ClearAllPoints()
         guide.close:SetPoint("CENTER", guide, "TOPRIGHT", -12, -1)
         guide.close:SetScript("OnClick", function() stopTracking() end)
-        guide:SetScript("OnMouseUp", function(_, which) if which == "RightButton" then stopTracking() end end)
+        guide.go = W.Button(guide, "Guide me there", 140, function()
+            local take = offer and offer.take
+            if take then ns.Safe(take) end
+        end)
+        guide.go:SetPoint("BOTTOM", 0, 8)
+        guide.go:Hide()
         local since = 0
         guide:SetScript("OnUpdate", function(_, elapsed)
             since = since + (elapsed or 0)
@@ -352,11 +365,34 @@ local function showGuide()
             ns.Safe(steer)
         end)
     end
+end
+
+local function showGuide()
+    makeGuide()
+    offer = nil
+    guide.go:Hide()
     guide:Place()
     guide.name:SetText(tracked.name or tracked.label)
     guide:SetShown(not Places.Covered())
     steer()
 end
+
+-- A suggestion for where to go next. Nothing leads there until you press the button.
+function Places.Offer(spot, words, take)
+    if tracked or not spot then return end
+    makeGuide()
+    offer = { spot = spot, take = take }
+    guide:Place()
+    guide.arrow:Hide()
+    guide.name:SetText(spot.name or spot.label)
+    guide.far:SetText(spot.zone or "")
+    guide.here:SetText("")
+    guide.words:SetText(words)
+    guide:SetHeight(108 + (tonumber(guide.words:GetStringHeight()) or 0))
+    guide.go:Show()
+    guide:SetShown(not Places.Covered())
+end
+function Places.Offered() return offer and offer.spot end
 
 -- Ear Licker's compass comes first: while it is up, this one steps out of sight. Only the
 -- panel is hidden; where you are heading is kept, and the map and minimap paths stay.
@@ -366,7 +402,7 @@ function Places.Covered()
 end
 
 function Places.Cover()
-    if not tracked or not guide then return end
+    if not (tracked or offer) or not guide then return end
     local covered = Places.Covered()
     if covered and guide:IsShown() then
         guide:StopMovingOrSizing() -- in case you were dragging it
@@ -389,7 +425,7 @@ end
 
 function stopTracking()
     local was = tracked
-    tracked = nil
+    tracked, offer = nil, nil
     if was and was.placed then waypoint = was gameMark(nil) end
     if marked and marked.userPin then marked = nil end
     gameMark(nil)
@@ -404,7 +440,7 @@ function Places.Tracked() return tracked end
 local drawnAt, drawnFor = 0, nil
 -- The dotted line follows you, so it is redrawn twice a second and whenever the map changes.
 function line(force)
-    local spot = marked or tracked
+    local spot = tracked -- a path only to where you asked to go, not to a spot you only looked up
     local key = spot and table.concat({ tostring(spot), WorldMapFrame and WorldMapFrame:GetMapID() or "",
         WorldMapFrame and WorldMapFrame.GetCanvasScale and WorldMapFrame:GetCanvasScale() or "",
         WorldMapFrame and WorldMapFrame.IsShown and tostring(WorldMapFrame:IsShown()) or "" }, ":") or ""
@@ -458,8 +494,8 @@ function place()
         else x, y, beyond = ns.MapPath.OnMap(shown, marked) end
     end
     if marked then
-        button:SetText(tracked == marked and "Stop tracking" or "Track: show me the way")
-        button:Show()
+        button:SetText("Track: show me the way")
+        button:SetShown(tracked ~= marked)
     else button:Hide() end
     if not x then pin:Hide() return end
     pin.beyond = beyond
@@ -473,7 +509,7 @@ end
 
 local function toggle()
     if not marked then return end
-    if tracked == marked then stopTracking() else track(marked) end
+    if tracked ~= marked then track(marked) end
 end
 
 function makePin()
@@ -496,15 +532,18 @@ function makePin()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:AddLine(marked and marked.label or "")
         if self.beyond then GameTooltip:AddLine("It is past the edge of this map, this way.", 1, 1, 1) end
-        GameTooltip:AddLine(tracked == marked and "Click to stop tracking." or "Click to track it.", 0.7, 0.7, 0.7)
-        GameTooltip:AddLine("Right-click to take the mark away.", 0.7, 0.7, 0.7)
+        if tracked == marked then GameTooltip:AddLine("Close the directions with their X.", 0.7, 0.7, 0.7)
+        else
+            GameTooltip:AddLine("Click to track it.", 0.7, 0.7, 0.7)
+            GameTooltip:AddLine("Right-click to take the mark away.", 0.7, 0.7, 0.7)
+        end
         GameTooltip:Show()
     end)
     pin:SetScript("OnLeave", function() GameTooltip:Hide() end)
     pin:SetScript("OnMouseUp", function(_, which)
         GameTooltip:Hide()
+        if tracked == marked then return end -- only the X closes the directions
         if which == "RightButton" then
-            if tracked == marked then stopTracking() end
             marked = nil
             place()
             ns.Safe(line, true)
@@ -705,3 +744,11 @@ function Places.Show(at)
     place()
     ns.Safe(line, true)
 end
+
+-- A fight starting or ending can redraw the map over the path: draw it again at once.
+local function again()
+    ns.Safe(line, true)
+    if C_Timer and C_Timer.After then C_Timer.After(0.3, function() ns.Safe(place) ns.Safe(line, true) end) end
+end
+ns.On("PLAYER_REGEN_DISABLED", again)
+ns.On("PLAYER_REGEN_ENABLED", again)

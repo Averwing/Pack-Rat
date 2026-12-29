@@ -46,6 +46,8 @@ local PAGES = {
         { "upgradeHint", "EQUIP bar: better than what you wear" },
         { "judgeAs", "Judge gear as", choices = { { "auto", "My talents" }, { "tank", "Tank" }, { "healer", "Healer" },
             { "damage", "Damage" }, { "spells", "Spell damage" } } },
+        { "offSpec", "My second spec", choices = { { "auto", "Ask the game" }, { "none", "I have none" }, { "tank", "Tank" },
+            { "healer", "Healer" }, { "damage", "Damage" }, { "spells", "Spell damage" } } },
         { "upgradeLighter", "... also lighter armor, or what makes a tank softer" },
         { "upgradeAhead", "Keep better gear for up to this many levels ahead", 0, 20, 1 },
         { "upgradeWhy", "Say what you gain and lose on gear" },
@@ -143,12 +145,14 @@ local PAGES = {
 }
 
 PAGES[#PAGES + 1] = { "Routes", {
-    { "trailLearn", "Learn the routes your characters travel" },
-    { "trailShare", "Share routes with other Pack Rats (guild, group, nearby)" },
+    { "trailLearn", "Learn routes and departure times as you play" },
+    { "trailShare", "Share routes and departures (guild, group, nearby)" },
     { "mapPins", "Guide me to the game's map pin (not used with another navigation add-on)" },
+    { "dockTimer", "Timer for the next zeppelin, boat or tram (Long Overdue's comes first)" },
     { "itemLearn", "Learn where new items come from" },
     { "itemShare", "Share that with other Pack Rats (guild, group, nearby)" },
     { "itemTell", "Say in chat when new item data arrives" },
+    { "updateTell", "Say when another player has a newer Pack Rat" },
     { button = "Forget routes", func = function()
         W.Ask("Forget every route Pack Rat has learned? Long Overdue's are read again.", function()
             ns.Trails.Forget()

@@ -622,7 +622,7 @@ end
 
 -- The bags themselves, along the bottom: which are bought and what is in them.
 local function drawSlots(place, bank)
-    local slots = view ~= "rolls" and view ~= "raids" and place and place.slots or {}
+    local slots = view ~= "rolls" and view ~= "raids" and view ~= "gear" and place and place.slots or {}
     local bought = 0
     for i, slot in ipairs(slots) do
         local b = pooled(slotIcons, i, function()

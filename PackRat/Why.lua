@@ -6,9 +6,10 @@ ns.Why = Why
 
 ---------------------------------------------------------------- your talents
 -- Forever has the three trees in one: every talent names the group (tree) it is in.
-local mine
-local function forget() mine = nil end
-for _, event in ipairs({ "TRAIT_CONFIG_UPDATED", "ACTIVE_COMBAT_CONFIG_CHANGED", "PLAYER_TALENT_UPDATE", "PLAYER_LEVEL_UP" }) do
+local mine, second
+local function forget() mine, second = nil, nil end
+for _, event in ipairs({ "TRAIT_CONFIG_UPDATED", "ACTIVE_COMBAT_CONFIG_CHANGED", "PLAYER_TALENT_UPDATE", "PLAYER_LEVEL_UP",
+    "ACTIVE_TALENT_GROUP_CHANGED" }) do
     ns.On(event, forget)
 end
 
@@ -32,8 +33,8 @@ local function describe(config, node)
     return name, text
 end
 
-local function readTalents()
-    local config = C_Traits and configID()
+local function readTalents(wanted)
+    local config = C_Traits and (wanted or configID())
     local info = config and C_Traits.GetConfigInfo(config)
     if not info or not info.treeIDs then return nil end
     local trees, byGroup, taken, total, complete = {}, {}, {}, 0, true
@@ -72,6 +73,22 @@ local function readTalents()
     for i, tree in ipairs(trees) do names[i] = tree.name end
     return { main = best > second and main or nil, name = main and trees[main].name, trees = names,
         points = table.concat(points, "/"), taken = taken }, complete
+end
+
+-- The talents of your second build (Dual Specialization), or nil when you have none
+-- or the game won't say. Spending points in a second tree is not a second spec.
+function Why.Second()
+    if second ~= nil then return second or nil end
+    local spec = C_SpecializationInfo
+    local count = spec and spec.GetNumSpecGroups and spec.GetNumSpecGroups()
+        or GetNumSpecGroups and GetNumSpecGroups() or GetNumTalentGroups and GetNumTalentGroups()
+    if (tonumber(count) or 1) < 2 or not (spec and spec.GetCombatConfigIDForSpecGroup and spec.GetActiveSpecGroup) then return nil end
+    local ok, read = pcall(function()
+        local config = spec.GetCombatConfigIDForSpecGroup(3 - spec.GetActiveSpecGroup())
+        return config and readTalents(config)
+    end)
+    second = ok and read or false
+    return second or nil
 end
 
 local function talents()
