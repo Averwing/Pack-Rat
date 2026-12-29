@@ -2,6 +2,13 @@
 
 Your bags, your bank and your loot in one addon for World of Warcraft: Forever. Stash the pack rat keeps an eye on all of it.
 
+## Support
+
+This addon is free. If you'd like to support it, you can donate:
+
+- [Buy Me a Coffee](https://buymeacoffee.com/averwing)
+- [PayPal](https://www.paypal.com/donate/?hosted_button_id=J88WP3MDSR8EW)
+
 ## What it does
 
 - **See your bank anywhere.** Visit a banker once with each character, then look at any of their banks whenever you like.
@@ -58,4 +65,4 @@ Everything else works without them.
 2. Copy the `PackRat` folder into `World of Warcraft\_forever_\Interface\AddOns`.
 3. Start the game.
 
-Version 1.2.2. See CHANGELOG.md for what changed.
+Version 1.2.4. See CHANGELOG.md for what changed.
