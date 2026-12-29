@@ -41,7 +41,15 @@ end
 -- Jennea Cannon and Oran Snakewrithe.
 local LIBRARIANS = { [211022] = true, [211033] = true, [5497] = true, [7825] = true }
 local books = {} -- [quest] = the book
+local byFaction = {} -- factionID -> { quest, ... } that give it reputation
 local function indexQuest(id)
+    for _, reward in ipairs(get(id, "reputationReward") or {}) do
+        if type(reward) == "table" and reward[1] and (reward[2] or 0) > 0 then
+            local list = byFaction[reward[1]] or {}
+            byFaction[reward[1]] = list
+            list[#list + 1] = id
+        end
+    end
     local objectives = get(id, "objectives") or {}
     local only = objectives[3]
     if only and #only == 1 and not objectives[1] and not objectives[2] and (get(id, "requiredClasses") or 0) == 0 then
@@ -197,6 +205,7 @@ local function clutter(id)
     return result
 end
 Quests.IsClutter = clutter
+Quests.IsRepeatable = repeatable
 
 ---------------------------------------------------------------- quest log
 -- item name -> { [quest] = amount } for the quests in the log. The game names
@@ -492,7 +501,7 @@ function Quests.Reputation(itemID)
                     after = after or get(before, "name") and sided(before, get(before, "name"))
                 end
                 local items = (get(id, "objectives") or {})[3] or {}
-                local found = { quest = id, name = get(id, "name"), amount = reward[2], faction = data and data.name or "reputation",
+                local found = { quest = id, name = get(id, "name"), amount = reward[2], faction = data and data.name or "reputation", factionID = reward[1],
                     now = now and standing(now), ends = high and standing(high), starts = now and low and now < low and standing(low) or nil,
                     after = after, more = #items > 1, each = needed(id, itemID) }
                 -- One that can be handed in now beats a later one, then the most reputation.
@@ -521,6 +530,101 @@ function Quests.ReputationText(rep, have)
     if rep.starts then row("Works from", rep.starts) end
     if rep.ends then row("Works until", rep.ends) end
     if rep.after then row("First finish", rep.after) end
+    -- Can't hand it in right now: say where else the reputation comes from.
+    if rep.factionID and (rep.starts or rep.after or (each and have < each)) then
+        for _, more in ipairs(Quests.MoreRep(rep.factionID, rep.quest)) do rows[#rows + 1] = more end
+    end
+    return rows
+end
+
+-- Other ways to the same faction's reputation, for when a hand-in is out of
+-- reach. Quests you can take now come first, with who gives them and where.
+-- Where none are open, a tip for the factions that are mostly a grind.
+local GRIND = {
+    [59] = "hand in Dark Iron Ore, Fiery Cores or Lava Cores in Blackrock Depths; kill Molten Core mobs",
+    [576] = "kill Deadwood furbolgs in Felwood or Winterfall furbolgs in Winterspring",
+    [529] = "kill undead in the Plaguelands, Stratholme and Scholomance",
+    [609] = "kill Twilight cultists in Silithus",
+    [749] = "kill elementals in Molten Core",
+    [270] = "kill mobs in Zul'Gurub",
+    [349] = "kill Syndicate in Alterac Mountains",
+    [910] = "kill mobs in Ahn'Qiraj",
+}
+local SHOWN_MORE = 2
+local moreCache = {}
+local function clearMore() moreCache = {} end
+for _, event in ipairs({ "UPDATE_FACTION", "QUEST_TURNED_IN", "QUEST_ACCEPTED", "PLAYER_LEVEL_UP" }) do ns.On(event, clearMore) end
+
+local function preDone(id)
+    local single, group = get(id, "preQuestSingle"), get(id, "preQuestGroup")
+    if single and #single > 0 then
+        local any = false
+        for _, other in ipairs(single) do any = any or C_QuestLog.IsQuestFlaggedCompleted(other) end
+        if not any then return false end
+    end
+    for _, other in ipairs(group or {}) do
+        if not C_QuestLog.IsQuestFlaggedCompleted(math.abs(other)) then return false end
+    end
+    for _, other in ipairs(get(id, "exclusiveTo") or {}) do
+        if C_QuestLog.IsQuestFlaggedCompleted(other) or C_QuestLog.IsOnQuest(other) then return false end
+    end
+    return true
+end
+
+local function standingOK(id)
+    for _, key in ipairs({ "requiredMinRep", "requiredMaxRep" }) do
+        local need = get(id, key)
+        if type(need) == "table" and need[1] and need[2] then
+            local data = C_Reputation and C_Reputation.GetFactionDataByID and C_Reputation.GetFactionDataByID(need[1])
+            local now = data and data.currentStanding or 0
+            if key == "requiredMinRep" and now < need[2] then return false end
+            if key == "requiredMaxRep" and now >= need[2] then return false end
+        end
+    end
+    return true
+end
+
+function Quests.MoreRep(factionID, skip)
+    if moreCache[factionID] then return moreCache[factionID] end
+    local level, open = UnitLevel("player") or 1, {}
+    for _, id in ipairs(byFaction[factionID] or {}) do
+        local again = repeatable(id)
+        if id ~= skip and eligible(id) and not ns.db.hiddenQuests[id] and not clutter(id) and not locked(id)
+            and (again or not C_QuestLog.IsQuestFlaggedCompleted(id))
+            and (get(id, "requiredLevel") or 0) <= level and standingOK(id) and preDone(id) then
+            local amount = 0
+            for _, reward in ipairs(get(id, "reputationReward") or {}) do
+                if reward[1] == factionID then amount = reward[2] or 0 end
+            end
+            open[#open + 1] = { id = id, again = again, amount = amount, active = C_QuestLog.IsOnQuest(id) }
+        end
+    end
+    -- In your log first, then ones you do once (most reputation first), then repeatable ones.
+    table.sort(open, function(a, b)
+        if a.active ~= b.active then return a.active end
+        if a.again ~= b.again then return not a.again end
+        if a.amount ~= b.amount then return a.amount > b.amount end
+        return a.id < b.id
+    end)
+    local rows = {}
+    local function row(left, right, kind) rows[#rows + 1] = { left, right, kind } end
+    if #open > 0 then
+        row("More reputation from", #open > SHOWN_MORE and ("%d quests"):format(#open) or "these quests", "keep")
+        for i = 1, math.min(#open, SHOWN_MORE) do
+            local q = open[i]
+            local name = get(q.id, "name") or ("Quest " .. q.id)
+            row(sided(q.id, name), q.active and "in your log" or ("+%d%s"):format(q.amount, q.again and ", repeatable" or ""))
+            local who, where
+            if q.active then who, where = whereTo(q.id) else who, where = whereTo(q.id, "startedBy") end
+            if who then row(q.active and "  Hand in to" or "  Get it from", who) end
+            if where then row("  Where", where) end
+        end
+    elseif GRIND[factionID] then
+        row("Stuck? Try", GRIND[factionID], "keep")
+    else
+        row("Stuck?", "no open quests for it right now")
+    end
+    moreCache[factionID] = rows
     return rows
 end
 
@@ -545,6 +649,49 @@ function Quests.Progress(itemID)
         end
     end
     return state
+end
+
+-- The quest in your log that an item is sorted with, so that one quest's things
+-- lie side by side. One you still work on counts before one that is done.
+function Quests.Group(itemID)
+    local best, bestDone
+    for _, entry in ipairs(index[itemID] or {}) do
+        local id = entry.quest
+        if C_QuestLog.IsOnQuest(id) and not ns.db.hiddenQuests[id] then
+            local complete = C_QuestLog.IsComplete(id) and true or false
+            if not best or (bestDone and not complete) or (bestDone == complete and id < best) then best, bestDone = id, complete end
+        end
+    end
+    return best
+end
+
+-- A set: a quest in your log that asks for two or more different things. Its
+-- items get a border of one color, a color for each quest.
+local asks = {} -- [quest] = how many different items it asks for
+local hues, nextHue = {}, 0
+local HUES = { { 0.72, 0.35, 1 }, { 0.2, 0.85, 1 }, { 1, 0.45, 0.75 }, { 0.55, 1, 0.3 }, { 1, 0.55, 0.15 }, { 1, 1, 1 } }
+ns.On("PACKRAT_QUESTS", function() asks = {} end)
+ns.On("QUEST_ACCEPTED", function() asks = {} end)
+local function howMany(quest)
+    if not asks[quest] then
+        local n = 0
+        for _, list in pairs(index) do
+            for _, entry in ipairs(list) do
+                if entry.quest == quest and entry.use == "objective" then n = n + 1 break end
+            end
+        end
+        asks[quest] = n
+    end
+    return asks[quest]
+end
+-- quest, its name and color, when the item is part of a set; else nil.
+function Quests.Set(itemID)
+    if not ns.Get("questSets") or ns.db.hiddenItems[itemID] then return nil end
+    learn(itemID)
+    local quest = Quests.Group(itemID)
+    if not quest or howMany(quest) < 2 then return nil end
+    if not hues[quest] then nextHue = nextHue % #HUES + 1 hues[quest] = HUES[nextHue] end
+    return quest, get(quest, "name") or titles[quest] or C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(quest) or ("Quest " .. quest), hues[quest]
 end
 
 -- How the slot of an item is framed: "quest" for quest items and what a quest in

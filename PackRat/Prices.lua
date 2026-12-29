@@ -396,7 +396,56 @@ end
 function Prices.HasAuctions() return installed() or own() ~= nil end
 
 -- One item's auction price, if it was seen in the last `days` days.
+---------------------------------------------------------------- will it take it?
+-- A price is no proof the auction house takes an item. What the game said last
+-- time you were there counts; until then, holiday things and the like that no
+-- vendor buys are left alone.
+local REFUSED = { [21213] = true } -- Preserved Holly
+local TRADED = { [3] = true, [7] = true, [9] = true } -- gems, materials and recipes may have no vendor price
+function Prices.Sellable(id)
+    if not id then return true end
+    if REFUSED[id] then return false end
+    local said = ns.db.canAuction and ns.db.canAuction[id]
+    if said ~= nil then return said end
+    local item = Items.Info(id)
+    -- Waylaid Crates, empty or full, are traded though no vendor buys them.
+    if ns.Quests.IsCrate(id) or ns.Quests.IsFull(id) then return true end
+    return not (item.price == 0 and not TRADED[item.class or -1])
+end
+
+-- Asks the game about everything in your bags. Only while the auction house is open.
+local function askGame()
+    if not (C_AuctionHouse and C_AuctionHouse.IsSellItemValid and ItemLocation) then return end
+    local said, any = {}, false
+    for bag = 0, NUM_BAG_SLOTS or 4 do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            if info and info.itemID and not info.isBound and info.quality ~= 0 then
+                local ok, valid = pcall(C_AuctionHouse.IsSellItemValid, ItemLocation:CreateFromBagAndSlot(bag, slot), false)
+                if ok and type(valid) == "boolean" then
+                    said[info.itemID] = said[info.itemID] or valid
+                    any = any or valid
+                end
+            end
+        end
+    end
+    if not any then return end -- nothing at all taken: the game was not ready to say
+    ns.db.canAuction = ns.db.canAuction or {}
+    local changed = false
+    for id, valid in pairs(said) do
+        local class = Items.Info(id).class
+        -- Worn or damaged gear is refused for now, not for good.
+        if valid or (class ~= 2 and class ~= 4) then
+            if ns.db.canAuction[id] ~= valid then changed = true end
+            ns.db.canAuction[id] = valid
+        end
+    end
+    if changed then ns.Fire("PACKRAT_STORAGE") end
+end
+ns.On("AUCTION_HOUSE_SHOW", function() C_Timer.After(0.6, function() ns.Safe(askGame) end) end)
+
 function Prices.Auction(link, days)
+    if not Prices.Sellable(tonumber(tostring(link):match("item:(%d+)"))) then return nil end
     local price = auctionator("GetAuctionPriceByItemLink", link)
     local age = price and auctionator("GetAuctionAgeByItemLink", link)
     if price and price > 0 and age and age <= (days or FRESH_DAYS) then return price end
@@ -404,6 +453,7 @@ end
 
 -- The same by item number, for things you do not have in front of you.
 function Prices.AuctionID(id, days)
+    if not Prices.Sellable(id) then return nil end
     local price, age = auctionator("GetAuctionPriceByItemID", id), auctionator("GetAuctionAgeByItemID", id)
     if price and price > 0 and (not age or age <= (days or FRESH_DAYS)) then return price end
 end

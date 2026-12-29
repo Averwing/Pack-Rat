@@ -9,7 +9,7 @@ local COLORS = { quest = { 1, 1, 0.62 }, sell = { 1, 0.82, 0 }, auction = { 0.45
 -- Words on the slots: a bar for things to toss and to put on, a small tag for the rest.
 local WORDS = { quest = "QUEST", sell = "SELL", auction = "AH", disenchant = "DE", rep = "REP", give = "GIVE", use = "USE" }
 local CHECKED = { keep = true, set = true, spare = true } -- a mark in the corner instead of a word
-local BARS = { best = "TOSS", drop = "TOSS", equip = "EQUIP", learn = "LEARN", maybe = "EQUIP?" }
+local BARS = { best = "TOSS", drop = "TOSS", equip = "EQUIP", learn = "LEARN", maybe = "EQUIP?", offspec = "OFFSPEC" }
 local TIERS = { [0] = "Gray", "White", "Green", "Blue", "Purple" }
 
 local function frames()
@@ -85,6 +85,27 @@ local function addMarks(o)
     end
 end
 
+-- The border of a quest's set, just outside the slot.
+local SIDES = { { "TOPLEFT", "TOPRIGHT", -2, 2, 2, 2 }, { "BOTTOMLEFT", "BOTTOMRIGHT", -2, -2, 2, -2 },
+    { "TOPLEFT", "BOTTOMLEFT", -2, 2, -2, -2 }, { "TOPRIGHT", "BOTTOMRIGHT", 2, 2, 2, -2 } }
+function ns.BagFrames.SetBorder(o, color)
+    if not o.set then
+        if not color then return end
+        o.set = {}
+        for i, side in ipairs(SIDES) do
+            local t = o:CreateTexture(nil, "OVERLAY")
+            t:SetPoint(side[1], side[3], side[4])
+            t:SetPoint(side[2], side[5], side[6])
+            if i <= 2 then t:SetHeight(2) else t:SetWidth(2) end
+            o.set[i] = t
+        end
+    end
+    for _, t in ipairs(o.set) do
+        if color then t:SetColorTexture(color[1], color[2], color[3]) end
+        t:SetShown(color ~= nil)
+    end
+end
+
 local function overlayFor(button)
     local o = overlays[button]
     if o then return o end
@@ -137,6 +158,27 @@ end
 -- green bar along the bottom and a green edge, things to toss the same in red,
 -- the first of them the brightest, and recipes to learn in purple. The others get a small word in the bottom
 -- right corner, or the left one on a stack. All of it stays clear of the number of items.
+-- The slot's own stack number, made smaller on a big stack that shares the bottom
+-- line with a word, so both fit side by side; back to its usual size otherwise.
+local function fitCount(o, small)
+    local b = o.GetParent and o:GetParent()
+    if not b then return end
+    local name = b.GetName and b:GetName()
+    local c = b.Count or b.count or (name and _G[name .. "Count"])
+    if not (c and c.GetFont and c.SetFont) then return end
+    if not c.packratFont then
+        local font, size, flags = c:GetFont()
+        if not font then return end
+        c.packratFont = { font, size, flags }
+    end
+    local f = c.packratFont
+    local size = small and math.max(8, math.floor(f[2] * 0.72 + 0.5)) or f[2]
+    if c.packratSize ~= size then
+        c:SetFont(f[1], size, f[3])
+        c.packratSize = size
+    end
+end
+
 local function label(o, kind, place, count)
     local bar, good = BARS[kind], kind == "equip" or kind == "maybe" or kind == "learn"
     local strong = kind == "equip" or kind == "learn" or place == 1
@@ -157,27 +199,37 @@ local function label(o, kind, place, count)
     for i, edge in ipairs(o.edges) do
         edge:SetShown(bar ~= nil)
         edge:SetAlpha(strong and 1 or 0.55)
-        if kind == "learn" then edge:SetColorTexture(0.75, 0.45, 1) elseif good then edge:SetColorTexture(0.2, 0.95, 0.3) else edge:SetColorTexture(1, 0.15, 0.1) end
+        if kind == "learn" then edge:SetColorTexture(0.75, 0.45, 1) elseif kind == "offspec" then edge:SetColorTexture(1, 0.55, 0) elseif good then edge:SetColorTexture(0.2, 0.95, 0.3) else edge:SetColorTexture(1, 0.15, 0.1) end
     end
+    local big = (count or 1) >= 100
+    fitCount(o, big and kind ~= nil and not keep and not bar)
     if not kind or keep then return end
     local color = COLORS[kind]
-    o.word:SetFont(STANDARD_TEXT_FONT, many and 8 or 9, "OUTLINE")
+    o.word:SetFont(STANDARD_TEXT_FONT, big and 7 or (many or kind == "offspec") and 8 or 9, "OUTLINE")
     o.mark:ClearAllPoints()
     if bar then
         o.mark:SetPoint("BOTTOMLEFT", 0, 0)
         o.mark:SetPoint("BOTTOMRIGHT", many and -14 or 0, 0)
         o.mark:SetHeight(11)
         if kind == "learn" then o.mark:SetColorTexture(0.35, 0.12, 0.6, 0.95)
+        elseif kind == "offspec" then o.mark:SetColorTexture(0.7, 0.33, 0, 0.95)
         elseif good then o.mark:SetColorTexture(0.04, 0.42, 0.1, strong and 0.95 or 0.7)
         else o.mark:SetColorTexture(0.75, 0.05, 0.03, strong and 0.95 or 0.7) end
         o.word:SetTextColor(1, 1, 1)
     else
-        -- The number of items has the right corner; three digits need the whole line.
-        if many then o.mark:SetPoint("BOTTOMLEFT", 1, count >= 100 and 14 or 1) else o.mark:SetPoint("BOTTOMRIGHT", -1, 1) end
-        o.mark:SetSize(#WORDS[kind] * (many and 4.8 or 5.5) + 4, 10)
+        -- The number of items has the right corner and the word the left one; on a
+        -- stack of 100 or more the number is made smaller so the two still fit.
+        if many then o.mark:SetPoint("BOTTOMLEFT", 1, 1) else o.mark:SetPoint("BOTTOMRIGHT", -1, 1) end
+        o.mark:SetSize(#WORDS[kind] * (big and 4.2 or many and 4.8 or 5.5) + (big and 3 or 4), big and 9 or 10)
         o.mark:SetColorTexture(0.05, 0.03, 0.02, 0.85)
         o.word:SetTextColor(color[1], color[2], color[3])
     end
+end
+
+-- The same marks on an item shown somewhere else, such as a quest reward.
+function ns.BagFrames.Stamp(o, kind, count)
+    if not o.mark then addMarks(o) end
+    label(o, kind, nil, count)
 end
 
 -- The minutes until the Hearthstone can be used again, in the middle of its slot.
@@ -310,6 +362,9 @@ local function paint(button, bag, slot, f)
     -- The game frames quest items itself, in yellow. A bar has its own edge.
     local hue = id and ns.Get("repeatHue") and not BARS[o.kind] and (bag <= (Enum.BagIndex.ReagentBag or 5) and ns.Quests.Kind or ns.Quests.StoredKind)(id)
     o.hue:Set(hue == "repeat" and hue or nil)
+    local quest, _, color
+    if id then quest, _, color = ns.Quests.Set(id) end
+    BagFrames.SetBorder(o, quest and color or nil)
     o.kept = id and Items.IsKept(id) or false
     o.star:SetShown(o.kept)
     local locked = ns.Tidy.IsLocked(bag, slot)

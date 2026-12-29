@@ -452,33 +452,79 @@ ns.Command("replace", "let Stash replace your other auction addon", function()
 end)
 -- Addons that judge gear. Each is offered once; the window shows what you'd gain and lose.
 local JUDGES = { "ForeverLevelingBiS", "LevelingBiSAdvisor", "Pawn" }
-local function judge(skip)
+-- Every gear advisor that is on, so one Yes switches over from all of them.
+local function judges()
+    local names, titles = {}, {}
     for _, name in ipairs(JUDGES) do
-        if C_AddOns.IsAddOnLoaded(name) and not (skip and skip[name]) then
+        if C_AddOns.IsAddOnLoaded(name) then
             local ok, title = pcall(C_AddOns.GetAddOnMetadata, name, "Title")
             title = ok and type(title) == "string" and title:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:]*:", ""):gsub("|[TA].-|[ta]", ""):gsub("|r", ""):match("^%s*(.-)%s*$") or ""
-            return name, title ~= "" and title or name
+            names[#names + 1], titles[#titles + 1] = name, title ~= "" and title or name
         end
     end
+    return names, titles
 end
-local function replaceJudge(skip)
-    local name, title = judge(skip)
-    if not name then return nil end
-    ns.Welcome.Replace(name, title, function() C_AddOns.DisableAddOn(name) end, true)
-    return name
+-- Only Yes or No settles it. Closed any other way, it comes back at the next login or /reload.
+local function replaceJudges()
+    local names, titles = judges()
+    if #names == 0 then return false end
+    local last = table.remove(titles)
+    local title = #titles > 0 and table.concat(titles, ", ") .. " and " .. last or last
+    local function answered()
+        ns.db.gearAnswered = ns.db.gearAnswered or {}
+        for _, name in ipairs(names) do ns.db.gearAnswered[name] = true end
+    end
+    ns.Welcome.Replace(names[1], title, function()
+        answered()
+        for _, name in ipairs(names) do C_AddOns.DisableAddOn(name) end
+    end, true, #names, answered)
+    return true
 end
 local function offerJudge()
-    ns.db.gearAsked = ns.db.gearAsked or {}
-    if not ns.Get("mascot") or not judge(ns.db.gearAsked) then return end
-    if InCombatLockdown() or IsInInstance() or ns.Welcome.First() then C_Timer.After(30, function() ns.Safe(offerJudge) end) return end
-    local name = replaceJudge(ns.db.gearAsked)
-    if name then ns.db.gearAsked[name] = true end
+    local new
+    for _, name in ipairs((judges())) do
+        if not (ns.db.gearAnswered and ns.db.gearAnswered[name]) then new = true end
+    end
+    if not ns.Get("mascot") or not new then return end
+    -- The auction question uses the same window: wait for it to close.
+    if InCombatLockdown() or IsInInstance() or ns.Welcome.First() or (PackRatReplace and PackRatReplace:IsShown()) then
+        C_Timer.After(30, function() ns.Safe(offerJudge) end)
+        return
+    end
+    replaceJudges()
 end
 ns.On("PLAYER_LOGIN", function() C_Timer.After(20, function() ns.Safe(offerJudge) end) end)
-ns.Command("gear", "let Pack Rat replace your other gear advisor", function()
+-- The way back: gear advisors that are installed but off.
+local function off()
+    local names, titles = {}, {}
+    for _, name in ipairs(JUDGES) do
+        if C_AddOns.GetAddOnInfo and not C_AddOns.IsAddOnLoaded(name) then
+            local found, title, _, _, reason = C_AddOns.GetAddOnInfo(name)
+            if found and reason ~= "MISSING" then
+                title = type(title) == "string" and title:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:]*:", ""):gsub("|[TA].-|[ta]", ""):gsub("|r", ""):match("^%s*(.-)%s*$") or ""
+                names[#names + 1], titles[#titles + 1] = name, title ~= "" and title or name
+            end
+        end
+    end
+    return names, titles
+end
+ns.Gear = {}
+-- What the button would do: "replace", "back", or nil with no other advisor installed.
+function ns.Gear.Can()
+    if #judges() > 0 then return "replace" end
+    if #off() > 0 then return "back" end
+end
+function ns.Gear.Choose()
     if InCombatLockdown() then ns.Print("not in combat.") return end
-    if not replaceJudge() then ns.Print("no other gear advisor is on. Pack Rat is judging your gear.") end
-end)
+    if replaceJudges() then return end
+    local names, titles = off()
+    if #names == 0 then ns.Print("no other gear advisor is installed. Pack Rat is judging your gear.") return end
+    W.Ask("Turn " .. table.concat(titles, " and ") .. " back on? Pack Rat keeps giving you its own advice too.", function()
+        for _, name in ipairs(names) do C_AddOns.EnableAddOn(name) end
+        W.AskReload("Reload to finish turning " .. (#names > 1 and "them" or "it") .. " on.")
+    end)
+end
+ns.Command("gear", "switch your other gear advisors off, or back on", ns.Gear.Choose)
 
 local function crierTips(self)
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")

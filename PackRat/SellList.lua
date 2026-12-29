@@ -105,7 +105,7 @@ local GROUPS = {
         return e.value > 0 and Items.ShortMoney(e.value) or "", user and ((e.best.save and "Save them for " or "Good for ") .. "%s Enchanting %d"):format(user.me and "your" or user.name .. "'s", user.have)
             or "Materials are worth more than a sale" end, { 0.8, 0.55, 1 } },
     { "vendor", "Best to just vendor", function(e)
-        return Items.ShortMoney(e.value), (warning(e.id, e.link, e.count)) or e.bound and "Can't be auctioned" or not Prices.Auction(e.link) and "No auction price seen" or "Not worth an auction" end, RED },
+        return Items.ShortMoney(e.value), (warning(e.id, e.link, e.count)) or (e.bound or not Prices.Sellable(e.id)) and "Can't be auctioned" or not Prices.Auction(e.link) and "No auction price seen" or "Not worth an auction" end, RED },
 }
 
 -- To the Sell tab, the same way as a right-click on it in your bags.

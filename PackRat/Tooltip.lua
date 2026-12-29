@@ -6,11 +6,48 @@ local MAX_QUESTS = 4
 -- "headed" is set while one tooltip is filled.
 local headed
 local ICON = "|TInterface\\AddOns\\PackRat\\Textures\\Icon:14:14|t "
+
+-- A tinted panel behind Pack Rat's lines, so they stand apart from the game's own.
+local function panel(tip)
+    if tip.PackRatPanel then return tip.PackRatPanel end
+    local bg = tip:CreateTexture(nil, "ARTWORK", nil, -8)
+    bg:SetColorTexture(0.30, 0.19, 0.04, 0.55)
+    local edge = tip:CreateTexture(nil, "ARTWORK", nil, -7)
+    edge:SetColorTexture(1, 0.84, 0.48, 0.6)
+    edge:SetHeight(1)
+    edge:SetPoint("BOTTOMLEFT", bg, "TOPLEFT")
+    edge:SetPoint("BOTTOMRIGHT", bg, "TOPRIGHT")
+    bg.edge = edge
+    bg:Hide(); edge:Hide()
+    tip.PackRatPanel = bg
+    if tip.HookScript then
+        tip:HookScript("OnTooltipCleared", function(self)
+            if self.PackRatPanel then self.PackRatPanel:Hide(); self.PackRatPanel.edge:Hide() end
+        end)
+        tip:HookScript("OnHide", function(self)
+            if self.PackRatPanel then self.PackRatPanel:Hide(); self.PackRatPanel.edge:Hide() end
+        end)
+    end
+    return bg
+end
+
+local function showPanel(tip, line)
+    local name = tip.GetName and tip:GetName()
+    local text = name and _G[name .. "TextLeft" .. line]
+    if not text then return end
+    local bg = panel(tip)
+    bg:ClearAllPoints()
+    bg:SetPoint("TOPLEFT", text, "TOPLEFT", -6, 4)
+    bg:SetPoint("BOTTOMRIGHT", tip, "BOTTOMRIGHT", -4, 4)
+    bg:Show(); bg.edge:Show()
+end
+
 local function head(tip)
     if headed then return end
     headed = true
     tip:AddLine(" ")
     tip:AddLine(ICON .. "Pack Rat", 1, 0.84, 0.48)
+    showPanel(tip, tip:NumLines())
 end
 local function row(tip, left, right, r, g, b, r2, g2, b2)
     head(tip)
@@ -112,11 +149,36 @@ local function addAdvice(tip, id)
     end
 end
 
+-- Gear you don't have yet, like loot in a dungeon guide or another addon's list:
+-- is it an upgrade for you, and why, or what you'd lose by wearing it.
+local function addGear(tip, id, link)
+    if not link or not ns.Upgrades then return end
+    if ns.Items.Find(id) or (ns.Items.FindInBank and ns.Items.FindInBank(id)) then return end
+    local info = { itemID = id, hyperlink = link }
+    local up = ns.Upgrades.Of(info)
+    local rows = up and ns.Upgrades.Text(up) or ns.Upgrades.Against(info)
+    for _, line in ipairs(rows or {}) do
+        local c = ADVICE[line[3]]
+        if c then row(tip, line[1], line[2], c[1], c[2], c[3])
+        else row(tip, line[1], line[2], 0.71, 0.66, 0.58, 1, 1, 1) end
+    end
+end
+
 local function decorate(tip, data)
-    if tip ~= GameTooltip and tip ~= ItemRefTooltip then return end
+    if tip ~= GameTooltip and tip ~= ItemRefTooltip and tip ~= ShoppingTooltip1 and tip ~= ShoppingTooltip2
+        and tip ~= ItemRefShoppingTooltip1 and tip ~= ItemRefShoppingTooltip2 then return end
     local id = data and data.id
     if not ns.db or not id or ns.Hidden(id) then return end
     headed = false
+    local reward = tip.GetOwner and ns.QuestReward.Says(tip:GetOwner())
+    if reward then row(tip, reward, nil, 1, 0.82, 0)
+    else
+        local link = data.hyperlink or (tip.GetItem and select(2, tip:GetItem()))
+        local says = ns.QuestReward.Line(link, id)
+        if says then row(tip, says, nil, 1, 0.82, 0) end
+    end
+    local quest, name, color = ns.Quests.Set(id)
+    if quest then row(tip, "Quest set: " .. name, nil, color[1], color[2], color[3]) end
     if ns.Get("tipOwned") then addOwned(tip, id) end
     local guild = ns.Get("tipGuild") and ns.Guild.Count(id) or 0
     if guild > 0 then row(tip, "Guild bank", guild, 0.25, 1, 0.25, 0.8, 0.8, 0.8) end
@@ -136,6 +198,11 @@ local function decorate(tip, data)
     if place then row(tip, says, place, 0.71, 0.66, 0.58, 1, 1, 1) end
     if ns.Get("tipAdvice") then
         addAdvice(tip, id)
+        local compare = tip == ShoppingTooltip1 or tip == ShoppingTooltip2 or tip == ItemRefShoppingTooltip1 or tip == ItemRefShoppingTooltip2
+        if not compare then
+            local link = data.hyperlink or (tip.GetItem and select(2, tip:GetItem()))
+            ns.Safe(addGear, tip, id, link)
+        end
         local crates = ns.Quests.Fills(id)
         if crates then
             local first = crates[1]

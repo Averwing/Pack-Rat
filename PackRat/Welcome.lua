@@ -155,11 +155,11 @@ local BETTER = {
         { "Yours", GREEN, "I go by your talents, professions, race and faction, and show what I judged you as." },
         { "Careful", GREEN, "When it's a real trade-off I call it your choice, instead of picking for you." },
         { "One answer", GREEN, "Bags, slot marks and sell advice all agree with each other." },
-        { "You lose", RED, "%s's own hand-picked lists. Mine are on the Best gear tab: dungeon and raid bosses and quest rewards, not crafted or world drops." },
+        { "Best gear", GOLD, "My Best gear tab covers bosses, quests, crafted gear, vendors and world drops. My picks may not always match those of %s." },
     },
 }
 local trade
-function Welcome.Replace(name, title, yes, gear)
+function Welcome.Replace(name, title, yes, gear, many, no)
     if not trade then
         local f = W.Panel("PackRatReplace", nil, "page")
         trade = f
@@ -194,15 +194,16 @@ function Welcome.Replace(name, title, yes, gear)
         f.foot:SetWidth(452)
         f.foot:SetWordWrap(true)
         f.foot:SetJustifyH("LEFT")
-        f.no = W.Button(f, "No, keep it", 110, function() f:Hide() end)
+        f.no = W.Button(f, "No, keep it", 110, function() if f.said then ns.Safe(f.said) end f:Hide() end)
         f.no:SetPoint("BOTTOMRIGHT", -22, 18)
         f.yes = W.ReloadButton(f, "Yes, replace it", 130, function() f.go() end)
         f.yes:SetPoint("RIGHT", f.no, "LEFT", -4, 0)
     end
     local f = trade
-    f.go = yes
-    f.title:SetText("I found " .. title)
-    f.ask:SetText(gear and "Hey, that judges gear too! Do you want me to replace it?" or "Hey, that's an auction scanner! Do you want me to replace it?")
+    f.go, f.said = yes, no
+    many = (many or 1) > 1
+    f.title:SetText(many and "I found other gear addons" or "I found " .. title)
+    f.ask:SetText(gear and (many and title .. " judge gear too! Do you want me to replace them?" or "Hey, that judges gear too! Do you want me to replace it?") or "Hey, that's an auction scanner! Do you want me to replace it?")
     f:SetScale(ns.Get("windowScale") / 100)
     f:Show()
     f:Raise()
@@ -218,7 +219,9 @@ function Welcome.Replace(name, title, yes, gear)
         row.text:SetText((line[3]:gsub("%%s", function() return title end)))
         y = y - math.max(16, row.text:GetStringHeight()) - 10
     end
-    f.foot:SetText("Yes turns " .. title .. " off and reloads the game. Your AddOns list turns it back on.")
+    f.foot:SetText("Yes turns " .. title .. " off and reloads the game. Your AddOns list turns " .. (many and "them" or "it") .. " back on.")
+    f.yes:SetText(many and "Yes, replace them" or "Yes, replace it")
+    f.no:SetText(many and "No, keep them" or "No, keep it")
     f:SetHeight(math.max(430, 100 - y + f.foot:GetStringHeight())) -- room for every line
 end
 

@@ -7,8 +7,8 @@ ns.Tidy = Tidy
 
 -- A few moves at a time, never faster than PER_SECOND: the server disconnects
 -- a player who sends it too much at once.
-local AT_ONCE, STEP, GIVE_UP = 4, 0.1, 6 -- moves on their way, seconds, seconds without any change
-local PER_SECOND, MOST, LONGEST = 8, 400, 90 -- moves in any second, moves and seconds in one sort
+local AT_ONCE, STEP, GIVE_UP = 6, 0.1, 6 -- moves on their way, seconds, seconds without any change
+local PER_SECOND, MOST, LONGEST = 14, 400, 90 -- moves in any second, moves and seconds in one sort
 local SETTLE = 2 -- seconds until a move that shows no effect is tried again
 
 local function locks()
@@ -63,10 +63,12 @@ end
 -- What the game marks as a quest item, and what a quest in your log asks for.
 local QUEST = 12
 -- 2: a quest that is ready to turn in, those come first; 1: any other quest item.
+-- Second: which quest it is, 0 when unknown.
 local function forQuest(bag, slot, id)
-    if ns.Quests.Progress(id) == "ready" then return 2 end
     local info = C_Container.GetContainerItemQuestInfo and C_Container.GetContainerItemQuestInfo(bag, slot)
-    return (info and (info.isQuestItem or info.questID) or Items.Info(id).class == QUEST or ns.Quests.InLog(id)) and 1 or false
+    local group = ns.Quests.Group(id) or info and info.questID or 0
+    if ns.Quests.Progress(id) == "ready" then return 2, group end
+    return (info and (info.isQuestItem or info.questID) or Items.Info(id).class == QUEST or ns.Quests.InLog(id)) and 1 or false, group
 end
 
 -- Crafting materials, for the end of the bank. Explosives and gadgets are not.
@@ -116,7 +118,7 @@ end
 -- Slots that may be sorted, in order. Second: how many of them are still moving.
 -- Third: the bags that only take some things, each with its own slots.
 local function read(bank)
-    local slots, special, quest, place, busy = {}, {}, {}, 0, 0
+    local slots, special, quest, group, place, busy = {}, {}, {}, {}, 0, 0
     local together = ns.Get("sortQuests")
     for _, bag in ipairs(bank and Items.BankContainers() or Items.BagContainers()) do
         local skip = bank and ignoredInBank or ignored
@@ -137,9 +139,9 @@ local function read(bank)
                 local waiting = onItsWay(bag .. ":" .. slot, id, info and info.stackCount or 0)
                 local moving = waiting or info and info.isLocked or false
                 if moving then busy = busy + 1 end
-                if id and together and quest[id] == nil then quest[id] = forQuest(bag, slot, id) end
+                if id and together and quest[id] == nil then quest[id], group[id] = forQuest(bag, slot, id) end
                 if bank or not Tidy.IsLocked(bag, slot) then
-                    into[#into + 1] = { bag = bag, slot = slot, id = id, quest = id and quest[id] or false, place = place, moving = moving,
+                    into[#into + 1] = { bag = bag, slot = slot, id = id, quest = id and quest[id] or false, group = id and group[id] or 0, place = place, moving = moving,
                         last = bank and into == slots and id and not quest[id] and ns.Get("sortReagents") and Tidy.IsReagent(id) or false,
                         count = info and info.stackCount or 0, quality = info and info.quality }
                 end
@@ -157,6 +159,14 @@ local function order(a, b)
     if a.id == HEARTHSTONE or b.id == HEARTHSTONE then return a.id == HEARTHSTONE end
     local m, n = a.quest and (a.quest == true and 1 or a.quest) or 0, b.quest and (b.quest == true and 1 or b.quest) or 0
     if m ~= n then return m > n end
+    -- One quest's things side by side, those of no known quest after them.
+    if m > 0 then
+        local g, h = a.group or 0, b.group or 0
+        if g ~= h then
+            if g == 0 or h == 0 then return h == 0 end
+            return g < h
+        end
+    end
     local x, y = Items.Info(a.id), Items.Info(b.id)
     local qx, qy = a.quality or 1, b.quality or 1
     if ns.Get("sortCheapFirst") then
@@ -232,6 +242,30 @@ local function stash(slots, special, limit, tries)
     return moves
 end
 
+-- Herbs and reagents a quest asks for come out of their own bag, to lie with
+-- that quest's other things. Without a free slot they stay where they are.
+local function pull(slots, special, moves, limit)
+    local used = {}
+    for _, group in ipairs(special) do
+        for _, s in ipairs(group.slots) do
+            if #moves >= limit then return end
+            if s.id and s.quest and not s.moving then
+                local to
+                for _, d in ipairs(slots) do
+                    if not used[d] and not d.moving then
+                        if d.id == s.id and d.count < (Items.Info(s.id).stack or 1) then to = d break end
+                        if not d.id and not to then to = d end
+                    end
+                end
+                if to then
+                    used[to] = true
+                    moves[#moves + 1] = { s, to }
+                end
+            end
+        end
+    end
+end
+
 -- Unfinished stacks of the same item, put together.
 local function fill(slots, moves, limit)
     local partial = {}
@@ -262,14 +296,19 @@ local function arrange(slots, moves, limit, pageSize)
     for i = 1, #slots do
         local id = want[i] and want[i].id
         if id and now[i] ~= id and not used[i] then
+            -- One that is not in its own place yet; best, one whose place wants
+            -- what lies here, so that one move puts two things right.
+            local from
             for j = #slots, 1, -1 do
-                -- One that is not in its own place yet.
                 if now[j] == id and not used[j] and not (want[j] and want[j].id == id) then
-                    moves[#moves + 1] = { slots[j], slots[i] }
-                    now[i], now[j] = now[j], now[i]
-                    used[i], used[j] = true, true
-                    break
+                    from = from or j
+                    if want[j] and want[j].id == now[i] then from = j break end
                 end
+            end
+            if from then
+                moves[#moves + 1] = { slots[from], slots[i] }
+                now[i], now[from] = now[from], now[i]
+                used[i], used[from] = true, true
             end
             if #moves >= limit then break end
         end
@@ -281,6 +320,8 @@ end
 function Tidy.Plan(slots, limit, pageSize, special, tries)
     special = special or {}
     local moves = stash(slots, special, limit, tries or {})
+    if #moves > 0 then return moves, true end
+    pull(slots, special, moves, limit)
     if #moves > 0 then return moves, true end
     -- Then fill up unfinished stacks.
     fill(slots, moves, limit)

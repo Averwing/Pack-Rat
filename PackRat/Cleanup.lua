@@ -471,6 +471,9 @@ local function advise(id)
         local brings, vendor, age = ns.Prices.WorthAuction(info)
         local rows = ns.Upgrades.Text(up, info.hyperlink)
         if brings and (up.later or up.off or up.guess or up.kind == "trade") then auctionRows(rows, "Or auction it", info, brings, vendor, age)
+        elseif up.kind == "trade" and not up.later and not up.off then
+            local price = (item.price or 0) > 0 and "a vendor pays " .. Items.ShortMoney(item.price) or "no vendor buys it"
+            rows[#rows + 1] = { "If you pass on it", info.isBound and price .. ", it's soulbound" or price }
         elseif brings then
             rows[#rows + 1] = { "Equip or auction?", nil, "title" }
             local before, after = ns.Upgrades.Choice(up, info, brings)
@@ -582,7 +585,13 @@ local function advise(id)
         local all = math.max(info.stackCount or 1, (ns.Storage.Mine(id)))
         return { { "Sell it to a vendor" .. (all > 1 and " (" .. all .. ")" or ""), "for " .. Items.ShortMoney(vendorPays(id, all)), "go" }, { "Why not auction it", why } }
     elseif sale == "ask" then
-        return { { "Look it up at the auction house", "I don't know its price there yet", "hint" }, { "A vendor pays", Items.ShortMoney(vendorPays(id)) } }
+        -- No auction price yet: still a clear next step, and how to get the price.
+        local pays = Items.ShortMoney(vendorPays(id))
+        local how = ns.Prices.HasAuctionator() and "open the auction house and run an Auctionator scan"
+            or "open the auction house and Stash checks prices for you"
+        return { { "Check the auction house first", "gear like this often sells for more", "hint" },
+            { "A vendor pays", pays .. " if it doesn't sell" },
+            { "To get its price", how } }
     end
     if not forUse(id) and ns.Prices.VendorIsFine(info) then return { { "Sell to a vendor", "auctions pay no more", "hint" } } end
     return lastWord(id, item, inBank)
@@ -717,6 +726,60 @@ local function basics(id)
     return { row, basic = true }
 end
 
+-- Your other characters on this realm and side who could wear a piece of gear
+-- that isn't bound: "Name (level 32)", or nil. Not when it needs 5 or more
+-- levels above theirs, or they have outgrown it by 5.
+local HEAVIEST = { WARRIOR = { 3, 4 }, PALADIN = { 3, 4 }, HUNTER = { 2, 3 }, SHAMAN = { 2, 3 }, ROGUE = { 2, 2 }, DRUID = { 2, 2 },
+    MAGE = { 1, 1 }, PRIEST = { 1, 1 }, WARLOCK = { 1, 1 } }
+local BODY = { INVTYPE_HEAD = true, INVTYPE_SHOULDER = true, INVTYPE_CHEST = true, INVTYPE_ROBE = true, INVTYPE_WAIST = true,
+    INVTYPE_LEGS = true, INVTYPE_FEET = true, INVTYPE_WRIST = true, INVTYPE_HAND = true }
+local function set(...) local t = {} for _, v in ipairs({ ... }) do t[v] = true end return t end
+local ARMS = { -- weapon kinds each class can train
+    WARRIOR = set(0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 13, 15, 16, 18), PALADIN = set(0, 1, 4, 5, 6, 7, 8),
+    HUNTER = set(0, 1, 2, 3, 6, 7, 8, 10, 13, 15, 16, 18), ROGUE = set(2, 3, 4, 7, 13, 15, 16, 18),
+    PRIEST = set(4, 10, 15, 19), MAGE = set(7, 10, 15, 19), WARLOCK = set(7, 10, 15, 19),
+    DRUID = set(4, 5, 10, 13, 15), SHAMAN = set(0, 1, 4, 5, 10, 13, 15) }
+local SHIELD, RELICS = 6, { [7] = "PALADIN", [8] = "DRUID", [9] = "SHAMAN" }
+local GAP, ALTS_SHOWN = 5, 3
+local function realmOf(guid) return guid and guid:match("^Player%-(%d+)%-") end
+local function wears(class, level, place, kind, subclass)
+    if kind == WEAPON then return ARMS[class] and ARMS[class][subclass] or false end
+    if subclass == SHIELD then return class == "WARRIOR" or class == "PALADIN" or class == "SHAMAN" end
+    if RELICS[subclass] then return RELICS[subclass] == class end
+    if BODY[place] and subclass >= 1 and subclass <= 4 then
+        local most = HEAVIEST[class] and HEAVIEST[class][level >= 40 and 2 or 1]
+        return most ~= nil and subclass <= most
+    end
+    return true
+end
+local function altsFor(id, info)
+    if not info or info.isBound then return nil end
+    local _, _, _, place, _, kind, subclass = C_Item.GetItemInfoInstant(id)
+    if kind ~= WEAPON and kind ~= ARMOR or place == "INVTYPE_TABARD" or place == "INVTYPE_BODY" then return nil end
+    local item = Items.Info(id)
+    if item.bind == 1 then return nil end
+    local need = item.reqLevel or 0
+    local ilvl = select(4, C_Item.GetItemInfo(id)) or 0
+    local me = ns.Storage.Me()
+    local realm, found = realmOf(me), {}
+    for who, char in pairs(ns.db.roster or {}) do
+        local level = char.level or 0
+        if who ~= me and char.class and level > 0 and not char.hidden and realmOf(who) == realm and ns.Storage.MySide(who)
+            and need < level + GAP and (ilvl == 0 or ilvl > level - GAP) and wears(char.class, level, place, kind, subclass) then
+            found[#found + 1] = { who = who, level = level, now = need <= level }
+        end
+    end
+    if #found == 0 then return nil end
+    table.sort(found, function(a, b) if a.now ~= b.now then return a.now end return a.level > b.level end)
+    local names = {}
+    for i = 1, math.min(#found, ALTS_SHOWN) do
+        local f = found[i]
+        names[#names + 1] = ("%s (%s)"):format(ns.Storage.ColoredName(f.who), f.now and "level " .. f.level or "at level " .. need)
+    end
+    if #found > ALTS_SHOWN then names[#names + 1] = ("+%d more"):format(#found - ALTS_SHOWN) end
+    return table.concat(names, ", ")
+end
+
 -- What the tooltip says about an item of yours: the advice, or else the basics,
 -- and how long it lasts when it does not last.
 function Cleanup.Advice(id)
@@ -758,6 +821,11 @@ function Cleanup.Advice(id)
             for i, row in ipairs(against) do table.insert(rows, i, row) end
         end
     end
+    -- Gear one of your other characters could wear: worth a stamp instead of a sale.
+    if rows and bag and ns.Get("altGear") then
+        local who = altsFor(id, C_Container.GetContainerItemInfo(bag, slot))
+        if who then rows[#rows + 1] = { rows[1][3] == "keep" and "Also fits" or "Or mail it to", who, "keep" } end
+    end
     local made = rows and rows[1][3] ~= "keep" and not conjured[id] and outgrown(id)
     if made then rows[#rows + 1] = { "Too weak for you now", ("made for level %d"):format(made) } end
     local class, forQuest = ns.Quests.OtherClass(id)
@@ -793,7 +861,7 @@ function Cleanup.Advice(id)
                     rows[#rows + 1] = { "Better choice", better, "keep" }
                 elseif no and no.from then
                     rows[#rows + 1] = { "Worth saving?", ("not yet, they're for Enchanting %d and %s %d"):format(no.from, no.name and no.name .. " has" or "you have", no.have) }
-                    rows[#rows + 1] = { "Better", "take the money" .. (amounts.cost and ", buy them later for about " .. money(amounts.cost) or ""), "keep" }
+                    rows[#rows + 1] = { "Better", "sell it" .. (amounts.cost and ", and buy the materials later for about " .. money(amounts.cost) or ""), "keep" }
                 elseif no then
                     rows[#rows + 1] = { "Worth saving?", ("no, too low for %s Enchanting %d"):format(no.name and no.name .. "'s" or "your", no.have) }
                     rows[#rows + 1] = { "Better choice", better, "keep" }

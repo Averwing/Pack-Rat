@@ -27,6 +27,7 @@ ns.defaults = {
     rollBars = false,            -- the game has its own window
     rollBanner = "off",          -- "off" | "mine" | "all": a banner for who won
     rollSound = "dice",
+    askNeed = true,              -- ask before rolling Need on a clear upgrade
     -- Bag slots
     slotValues = true,
     slotUnit = false,
@@ -40,14 +41,19 @@ ns.defaults = {
     ownPrices = false,           -- Stash scans the auction house, even when Auctionator is there
     upgradeAhead = 5,            -- keep better gear only when it is this many levels away at most
     altCrafts = true,            -- advice also thinks of what your other characters craft
+    altGear = true,              -- gear tooltips name your other characters who could wear it
     auctionPrices = false,
     upgradeWhy = true,           -- and say which stats and talents make it better
+    questSets = true,
+    rewardHint = true,
+    gearOrder = "ease", gearShow = "all",           -- mark which quest reward to take
     upgradeHint = true,          -- mark gear that is better than what is worn
     judgeAs = "auto",            -- gear: what your talents say, or tank, healer, damage, spells
     upgradeLighter = false,      -- also cloth for a leather wearer, leather for a plate wearer...
     repeatHue = true,            -- light blue frame on items for repeatable quests
     storedHue = false,           -- ... also on crafting materials in the bank and in their own bags
     repHint = true,              -- mark things to hand in for reputation
+    lowWarn = true,              -- warn when potions, food and other supplies run low
     auctionHint = true,          -- say when something is worth auctioning
     auctionGain = 500,           -- ... for at least this much more than a vendor
     keepWord = true,             -- a check mark on quest items and oddities, in bags and bank
@@ -140,6 +146,13 @@ end
 -- Some values are hidden from addons in combat on this client.
 function ns.Hidden(value)
     return issecretvalue ~= nil and issecretvalue(value) or false
+end
+
+-- Which way you face, or nil when the game won't say.
+function ns.Facing()
+    local facing = GetPlayerFacing and GetPlayerFacing()
+    if ns.Hidden(facing) then return nil end
+    return facing
 end
 
 ---------------------------------------------------------------- events

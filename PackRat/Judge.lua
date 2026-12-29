@@ -115,8 +115,14 @@ local function reads(link)
     for _, line in ipairs(data and data.lines or {}) do
         local text = line.leftText
         if text and not ns.Hidden(text) then
-            text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):lower()
-            if text:find("^use:") or text:find("chance on", 1, true) or text:find(" for %d+ sec") then out.effect = true end
+            local plain = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+            text = plain:lower()
+            if text:find("^use:") or text:find("chance on", 1, true) or text:find("chance when", 1, true)
+                or text:find(" for %d+ sec") or text:find(" for %d+ min") then
+                out.effect = true
+                out.effects = out.effects or {}
+                out.effects[#out.effects + 1] = plain
+            end
             if text:find("^set:") or text:find("^%(%d+%) set:") then out.set = true end
             local trade, at = text:match("^requires (.-) %((%d+)%)$")
             if trade then out.trade, out.at = trade, tonumber(at) end
@@ -140,6 +146,12 @@ local HEAVIEST = { WARRIOR = { 3, 4 }, PALADIN = { 3, 4 }, HUNTER = { 2, 3 }, SH
 local BODY = { INVTYPE_HEAD = true, INVTYPE_SHOULDER = true, INVTYPE_CHEST = true, INVTYPE_ROBE = true, INVTYPE_WAIST = true,
     INVTYPE_LEGS = true, INVTYPE_FEET = true, INVTYPE_WRIST = true, INVTYPE_HAND = true } -- cloaks are cloth for everyone
 local SPELL_STATS = { "int", "spi", "splpwr", "spldmg", "splheal", "manargn" }
+-- The heaviest armor your class wears now, or nil when unknown.
+function Judge.Heaviest()
+    local _, mine = UnitClass("player")
+    return HEAVIEST[mine] and HEAVIEST[mine][(UnitLevel("player") or 1) >= 40 and 2 or 1]
+end
+
 local function lighter(me, id, link)
     local _, _, _, place, _, class, subclass = C_Item.GetItemInfoInstant(id)
     local _, mine = UnitClass("player")
@@ -161,6 +173,8 @@ local function talentFor(me, link)
         if talent.text:find("%f[%a]" .. word) then return talent.name end
     end
 end
+
+local function nameOf(link) return link and link:match("%[(.-)%]") or "what you wear" end
 
 ---------------------------------------------------------------- the verdict
 -- How it compares with what it would replace, for one job. kind: "equip", "trade" or "no".
@@ -188,9 +202,12 @@ local function weigh(me, link, id)
     end
     local new = reads(link)
     local worn
+    out.replaces, out.newEffects, out.oldEffects = {}, new.effects, {}
     for i = 1, old.n or #old do
         if old[i] then
             local its = reads(old[i])
+            out.replaces[#out.replaces + 1] = old[i]
+            for _, e in ipairs(its.effects or {}) do out.oldEffects[#out.oldEffects + 1] = e end
             worn = worn or {}
             worn.effect, worn.set = worn.effect or its.effect, worn.set or its.set
             local talent = talentFor(me, old[i])
@@ -218,13 +235,41 @@ local function weigh(me, link, id)
     return out
 end
 
+-- Gear with no stats, only a Use or Equip effect (most trinkets): nothing to
+-- score, so lay the effects side by side with what you wear in that slot.
+local EFFECT_SLOTS = { INVTYPE_TRINKET = { 13, 14 }, INVTYPE_FINGER = { 11, 12 }, INVTYPE_NECK = { 2 }, INVTYPE_CLOAK = { 15 } }
+function Judge.EffectOnly(link, id)
+    local slots = EFFECT_SLOTS[placeOf(link)]
+    local new = reads(link)
+    if not slots or not new.effects then return nil end
+    local me = Judge.Me()
+    local out = { kind = "trade", gains = {}, losses = {}, gain = 0, me = me, spec = me.name, effectOnly = true,
+        replaces = {}, newEffects = new.effects, oldEffects = {}, notes = {} }
+    for _, slot in ipairs(slots) do
+        local worn = GetInventoryItemLink("player", slot)
+        if worn then
+            if C_Item.GetItemInfoInstant(worn) == id then return nil end -- already wearing one
+            out.replaces[#out.replaces + 1] = worn
+            for _, e in ipairs(reads(worn).effects or {}) do out.oldEffects[#out.oldEffects + 1] = nameOf(worn) .. ": " .. e end
+        end
+    end
+    if #out.replaces < #slots then
+        out.kind = "equip"
+        out.notes[1] = "you have an empty slot for it"
+    else
+        out.either = #out.replaces > 1
+        out.notes[1] = "it has no stats, only an effect, so compare the effects to pick"
+    end
+    return out
+end
+
 -- answer, sure. answer: { kind, gains, losses, notes, later, why, off, spec }; nil when
 -- it can't be told. sure: false while an item is still loading.
 function Judge.Of(link, id)
     local _, _, _, place, _, class = C_Item.GetItemInfoInstant(id)
     if class ~= WEAPON and class ~= ARMOR or place == "INVTYPE_TABARD" or place == "INVTYPE_BODY" then return nil, true end
     if not C_Item.GetItemInfo(id) then return nil, false end
-    if not next(ns.Why.Stats(link)) then return nil, true end
+    if not next(ns.Why.Stats(link)) then return Judge.EffectOnly(link, id), true end
     local level, needs = UnitLevel("player") or 1, select(5, C_Item.GetItemInfo(id)) or 0
     local text = reads(link)
     local have = text.trade and skillIn(text.trade)
@@ -285,12 +330,67 @@ local function stats(rows, title, entries, sign)
     end
 end
 
--- Why: all you gain, all you lose, and who it was judged for.
+-- What a stat does for each kind of job, in a few words.
+local MATTERS = {
+    tank = { sta = "more health to survive big hits", armor = "less damage from physical hits", dodgePct = "dodge more attacks",
+        parryPct = "parry more attacks", blockPct = "block more often", block = "more damage stopped by each block",
+        defrtng = "fewer crushing and critical hits, more of everything avoided", str = "more threat and bigger blocks",
+        agi = "a little dodge and armor", hitPct = "fewer misses, so steadier threat", int = "more mana to keep tanking",
+        splpwr = "more threat from Holy damage", spldmg = "more threat from Holy damage", manargn = "mana back while tanking",
+        expPct = "fewer dodged and parried attacks", critPct = "a bit more threat", healthrgn = "health back between pulls" },
+    healer = { int = "a bigger mana pool", spi = "mana back between casts", splheal = "bigger heals", splpwr = "bigger heals",
+        manargn = "mana back while you heal", critPct = "more critical heals", sta = "more health to survive" },
+    caster = { splpwr = "bigger spells", spldmg = "bigger spells", int = "a bigger mana pool", hitPct = "fewer resisted spells",
+        critPct = "more critical spells", sta = "more health to survive", spi = "mana back between fights" },
+    melee = { str = "more attack power", agi = "more crit and dodge", atkpwr = "more damage", critPct = "more critical hits",
+        hitPct = "fewer misses", dps = "more damage on every swing", sta = "more health to survive", expPct = "fewer dodged attacks" },
+}
+MATTERS.paladinTank, MATTERS.bear = MATTERS.tank, MATTERS.tank
+MATTERS.ret, MATTERS.rogue, MATTERS.feral, MATTERS.enhance = MATTERS.melee, MATTERS.melee, MATTERS.melee, MATTERS.melee
+MATTERS.hunter = { agi = "more ranged attack power and crit", rgdatkpwr = "more ranged damage", atkpwr = "more damage",
+    critPct = "more critical hits", hitPct = "fewer misses", dps = "more damage per shot", int = "a bigger mana pool", sta = "more health" }
+
+local function short(text, most)
+    most = most or 90
+    return #text > most and text:sub(1, most - 3):gsub("%s+%S*$", "") .. "..." or text
+end
+
+-- Why: what it replaces, all you gain and lose and why it matters, effects, and who it was judged for.
 function Judge.Why(up)
     local rows = {}
     if not up.gains then return rows end
+    if up.replaces and #up.replaces > 0 then
+        local names = {}
+        for _, link in ipairs(up.replaces) do names[#names + 1] = nameOf(link) end
+        rows[#rows + 1] = { up.either and "Replaces one of" or "Replaces", table.concat(names, up.either and " or " or " and ") }
+    end
     stats(rows, "You gain", up.gains, "+")
     stats(rows, "You lose", up.losses, "")
+    local total = Judge.Total()
+    if total and up.gain and math.abs(up.gain) >= 0.05 then
+        local pct = up.gain / total * 100
+        rows[#rows + 1] = { "Overall", ("about %s%.1f%% %s for %s"):format(pct >= 0 and "+" or "", pct, pct >= 0 and "stronger" or "weaker", up.spec or "you"),
+            pct >= 0 and "keep" or "go" }
+    end
+    local matters = MATTERS[up.me.role] or {}
+    local said = 0
+    for _, entry in ipairs(up.gains) do
+        local why = matters[entry.key]
+        if why and said < 3 then
+            said = said + 1
+            rows[#rows + 1] = { said == 1 and "Why it helps" or " ", ("%s: %s"):format(ns.Why.NAMES[entry.key], why) }
+        end
+    end
+    local hurts = 0
+    for _, entry in ipairs(up.losses) do
+        local why = matters[entry.key]
+        if why and hurts < 2 then
+            hurts = hurts + 1
+            rows[#rows + 1] = { hurts == 1 and "What it costs" or " ", ("less %s: %s"):format(ns.Why.NAMES[entry.key], why), "go" }
+        end
+    end
+    for _, e in ipairs(up.newEffects or {}) do rows[#rows + 1] = { "Its effect: " .. short(e) } end
+    for _, e in ipairs(up.oldEffects or {}) do rows[#rows + 1] = { (up.either and "Yours now: " or "You'd give up: ") .. short(e, up.either and 110 or 90) } end
     for i, note in ipairs(up.notes) do rows[#rows + 1] = { i == 1 and "Careful" or " ", note, "hint" } end
     local mine = up.me.talents
     local used = 0

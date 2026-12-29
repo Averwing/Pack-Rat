@@ -2,7 +2,7 @@
 ## Title: Pack Rat
 ## Notes: Recent loot, loot rolls, bag cleanup, every character's bank, and quest item info in one addon.
 ## Author: Averwing
-## Version: 1.1.0
+## Version: 1.2.2
 ## Category: Bags & Inventory
 ## IconTexture: Interface\AddOns\PackRat\Textures\Icon
 ## OptionalDeps: QuestieDB, Auctionator, ForeverLevelingBiS, LevelingBiSAdvisor, Pawn, LootPocket, ForeverBank, ForeverQuestItems
@@ -34,11 +34,24 @@ Tooltip.lua
 Pocket.lua
 RollBars.lua
 RollBanner.lua
+AskNeed.lua
+QuestReward.lua
 BagFrames.lua
 BagWindows.lua
 LootCoins.lua
 Window.lua
+CraftedData.lua
+Trails.lua
+Paths.lua
+MapPath.lua
+Flights.lua
+Towers.lua
+Places.lua
+Waypoints.lua
 BestGear.lua
+Learned.lua
+Low.lua
+Leveling.lua
 MiniBag.lua
 FullMark.lua
 Find.lua

@@ -750,7 +750,7 @@ local function buildRoster()
         row.info:SetPoint("BOTTOMLEFT", 6, 1)
         row:SetScript("OnClick", function(self, button)
             if button == "RightButton" then ns.Safe(charMenu, self)
-            else ns.ShowWindow("bank", self.id) end
+            else ns.ShowWindow(view == "gear" and "gear" or "bank", self.id) end
         end)
         row:SetScript("OnEnter", function(self) ns.Safe(charTip, self) end)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -834,9 +834,10 @@ local function draw()
         height = drawRaids(text)
         ns.Guild.Ask()
     elseif view == "gear" then
-        who:SetText("Best gear for " .. Storage.ColoredName(Storage.Me()))
+        local whose = character ~= EVERYONE and character or Storage.Me()
+        who:SetText("Best gear for " .. Storage.ColoredName(whose))
         local says
-        height, says = ns.BestGear.Draw(content, math.max(width, 520) - 46, text)
+        height, says = ns.BestGear.Draw(content, math.max(width, 520) - 46, text, whose)
         note:SetText(says or "")
         info:SetText(ns.BestGear.Status())
     elseif view == "rolls" then

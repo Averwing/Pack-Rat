@@ -29,6 +29,7 @@ local PAGES = {
     } },
     { "Rolls", {
         { "rolls", "Keep track of loot rolls" },
+        { "askNeed", "Ask to Need things that are better for you" },
         { "rollBars", "Roll window", choices = { { false, "The game's own" }, { true, "Pack Rat's bars" } } },
         { "rollBanner", "Banner for the winner", choices = ns.RollBanner.CHOICES },
         { button = "Move them", func = function() W.MoveMode(true) end },
@@ -55,10 +56,12 @@ local PAGES = {
         { "repeatHue", "Light blue frame: for a repeatable quest" },
         { "storedHue", "... also on reagents in the bank and reagent bag" },
         { "repHint", "REP tag: hand in for reputation" },
+        { "lowWarn", "Warn when you run low on potions, food and other supplies" },
         { "vendorHint", "SELL tag: a vendor pays about as much as auctions" },
         { "vendorMargin", "Auction may pay this much more (%)", 5, 25, 5 },
         { "disenchantHint", "DE tag: worth more disenchanted" },
         { "altCrafts", "Advice also thinks of your other characters' professions" },
+        { "altGear", "Gear tooltips name your other characters who could wear it" },
         { "ownPrices", "Auction prices from", choices = { { false, "Auctionator, if you have it" }, { true, "Stash's own scan" } } },
         { "auctionHint", "AH tag and advice: worth auctioning" },
         { "auctionGain", "Least it must bring over a vendor", choices = { { 100, "1 silver" }, { 500, "5 silver" },
@@ -124,6 +127,8 @@ local PAGES = {
     } },
     { "Tooltips", {
         { "tipAdvice", "Say what to keep, sell or get rid of" },
+        { "questSets", "Colored border around each quest's set of items" },
+        { "rewardHint", "Quest rewards and loot rolls: marks like your bags" },
         { "tipBasics", "... and a word about everything else" },
         { "tipOwned", "Show who owns an item" },
         { "tipGuildAge", "Show how long it has been in the guild bank" },
@@ -136,6 +141,22 @@ local PAGES = {
         { button = "Explain Pack Rat", func = function() ns.Welcome.Show() end },
     } },
 }
+
+PAGES[#PAGES + 1] = { "Routes", {
+    { "trailLearn", "Learn the routes your characters travel" },
+    { "trailShare", "Share routes with other Pack Rats (guild, group, nearby)" },
+    { "mapPins", "Guide me to the game's map pin (not used with another navigation add-on)" },
+    { "itemLearn", "Learn where new items come from" },
+    { "itemShare", "Share that with other Pack Rats (guild, group, nearby)" },
+    { "itemTell", "Say in chat when new item data arrives" },
+    { button = "Forget routes", func = function()
+        W.Ask("Forget every route Pack Rat has learned? Long Overdue's are read again.", function()
+            ns.Trails.Forget()
+            ns.Paths.Forget()
+            ns.Flights.Forget()
+        end)
+    end },
+} }
 
 local refresh = {}
 local function refreshAll() for _, fn in ipairs(refresh) do fn() end end

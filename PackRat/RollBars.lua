@@ -50,7 +50,15 @@ local function handleMenu(owner)
 end
 
 local function pick(b, bar)
-    if bar.roll then ns.Rolls.Choose(bar.roll.id, b.type) end
+    local roll = bar.roll
+    if not roll then return end
+    local question = b.type == 1 and not roll.preview and ns.QuestReward.NeedCheck(roll.link)
+    if question then
+        local id = roll.id
+        W.Ask(question, function() ns.Rolls.Choose(id, 1) end)
+        return
+    end
+    ns.Rolls.Choose(roll.id, b.type)
 end
 
 -- What to pick: a picture, with how many picked it in its corner.
@@ -163,6 +171,7 @@ local function draw()
         local bar = bars[i] or makeBar(i)
         bar.roll = roll
         bar.item:SetItem(roll.icon, roll.count, roll.quality)
+        ns.QuestReward.StampRoll(bar.item, not roll.preview and roll.link or nil)
         bar.name:SetText(roll.name)
         bar.color = { W.Readable(Items.Color(roll.quality)) }
         bar.name:SetTextColor(unpack(bar.color))
@@ -206,8 +215,17 @@ local function draw()
             status = #names > 0 and "Waiting for " .. table.concat(names, ", ")
                 .. (#picks.waiting > 2 and " +" .. #picks.waiting - 2 or "") or "Waiting for the result"
         elseif mine then status = "You: " .. mine
-        elseif roll.bop then status = "|cffff9966Binds to you|r"
-        else status = "" end
+        else
+            local advice, sure = nil, true
+            if not roll.preview and roll.link and ns.QuestReward.RollAdvice then advice, sure = ns.QuestReward.RollAdvice(roll.link) end
+            if not sure and (roll.adviceTries or 0) < 6 then
+                roll.adviceTries = (roll.adviceTries or 0) + 1
+                C_Timer.After(0.5, function() ns.Safe(draw) end)
+            end
+            if advice then status = advice .. (roll.bop and " |cffff9966(BoP)|r" or "")
+            elseif roll.bop then status = "|cffff9966Binds to you|r"
+            else status = "" end
+        end
         bar.crown:SetShown(roll.result and roll.result.winner and true or false)
         bar.status:ClearAllPoints()
         bar.status:SetPoint("BOTTOMLEFT", 55, 13)
