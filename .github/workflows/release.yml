@@ -1,12 +1,10 @@
-# Sends the version in PackRat/PackRat.toc to CurseForge, ONLY when the number in
-# .github/release-version changes on main (or when started by hand).
+# Sends the version in PackRat/PackRat.toc to CurseForge. Started by hand only
+# (Actions > Release > Run workflow): nothing is published by saving work to main.
+# A push can't be used: the packager skips a tagged commit on a push.
 name: Release
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: [.github/release-version]
 
 permissions:
   contents: read
@@ -23,11 +21,6 @@ jobs:
         env:
           CF_API_KEY: ${{ secrets.CF_API_KEY }}
         run: |
-          version=$(sed -n 's/^## Version: *//p' PackRat/PackRat.toc | tr -d '\r')
-          wanted=$(tr -d '[:space:]' < .github/release-version 2>/dev/null || true)
-          if [ -n "$wanted" ] && [ "$wanted" != "$version" ]; then
-            echo "::error::release-version says $wanted but PackRat.toc says $version"; exit 1
-          fi
           if [ -z "$CF_API_KEY" ]; then
             echo "::error::The CF_API_KEY secret is missing"; exit 1
           fi
@@ -42,3 +35,6 @@ jobs:
         env:
           skip_invalid: "true" # keeps the spaces in the release name
           CF_API_KEY: ${{ secrets.CF_API_KEY }}
+
+      - name: Make sure it was really packaged
+        run: test -f dist/.release/PackRat.zip || { echo "::error::Nothing was packaged, so nothing was uploaded"; exit 1; }
