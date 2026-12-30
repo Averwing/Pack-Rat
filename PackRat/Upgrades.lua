@@ -927,6 +927,25 @@ function Recipes.Of(id, link)
     return answer or nil
 end
 
+-- A pattern, recipe or blueprint for a profession of yours that you don't know yet,
+-- whether you can learn it now or only later: the answer from Recipes.Of, or nil.
+function Recipes.Needed(id, link)
+    local recipe = Recipes.Of(id, link)
+    if not recipe or recipe.state ~= "learn" and recipe.state ~= "later" then return nil end
+    local item = Items.Info(id)
+    if LINES[item.subclass or 0] or not (item.name or ""):find("^Blueprint") then return recipe end
+    -- A blueprint the game files under no profession: only its tooltip says whose it is.
+    local data = C_TooltipInfo and C_TooltipInfo.GetHyperlink and C_TooltipInfo.GetHyperlink(link or "item:" .. id)
+    local first, second = GetProfessions()
+    for _, index in pairs({ first, second }) do
+        local name = GetProfessionInfo(index)
+        for _, line in ipairs(data and data.lines or {}) do
+            if name and line.leftText and line.leftText:find(name, 1, true) then return recipe end
+        end
+    end
+    return nil
+end
+
 -- Rows for the tooltip, or nil.
 function Recipes.Text(recipe)
     if not recipe then return nil end

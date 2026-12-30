@@ -527,6 +527,94 @@ function Best.Save()
     ns.db.bestGear[me] = { level = UnitLevel("player") or 1, list = list }
 end
 
+-- The star on tooltips and rolls: the biggest clear upgrade for its place on the body.
+-- Read from the saved list, so it's known right after login and while a new look runs.
+Best.STAR = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_1"
+function Best.IsTop(id)
+    local me = ns.Storage.Me()
+    local saved = me and ns.db and ns.db.bestGear and ns.db.bestGear[me]
+    if not saved or not id then return false end
+    local hidden = ns.db.gearHidden and ns.db.gearHidden[me] or {}
+    local mine
+    for _, entry in ipairs(saved.list) do
+        if entry.id == id and entry.verdict == "equip" and not hidden[id] then mine = entry break end
+    end
+    if not mine then return false end
+    -- What you wear and carry right now has the last word: the saved list may be older.
+    local _, link = C_Item.GetItemInfo(id)
+    local now, sure
+    if link then now, sure = ns.Judge.Of(link, id) end
+    if sure and now and (now.kind ~= "equip" or now.off or now.later) then return false end
+    local least = now and now.gain or mine.gain
+    local char = ns.Storage.Char()
+    for _, place in ipairs({ "bags", "bank" }) do
+        for _, bag in ipairs(char and char[place] and char[place].list or {}) do
+            for _, item in pairs(bag.items) do
+                local equip = item.id ~= id and select(4, C_Item.GetItemInfoInstant(item.id))
+                if equip and SLOT_OF[equip] == mine.slot then
+                    local own = ns.Judge.Of(item.link or "item:" .. item.id, item.id)
+                    if own and own.kind == "equip" and not own.off and not own.later and (own.gain or 0) >= least then return false end
+                end
+            end
+        end
+    end
+    for _, entry in ipairs(saved.list) do
+        if entry.slot == mine.slot and entry.verdict == "equip" and entry.gain > mine.gain and not hidden[entry.id] then return false end
+    end
+    return true
+end
+
+-- Puts the star on the corner of an item's picture, or takes it off.
+local stars = {} -- [picture] = our star
+function Best.Mark(parent, icon, id, name)
+    local on = id and Best.IsTop(id)
+    if id and not on and ns.Recipes.Needed(id) then
+        local bags, bank = ns.Storage.Mine(id)
+        on = bags + bank == 0 -- a copy you already have is the one to learn
+    end
+    local star = stars[icon]
+    if not on then
+        if star then star:Hide() end
+        return
+    end
+    if not star then
+        star = CreateFrame("Frame", nil, parent)
+        star:SetSize(18, 18)
+        star:SetPoint("TOPRIGHT", icon, "TOPRIGHT", 7, 7)
+        star:SetFrameLevel(parent:GetFrameLevel() + 6)
+        local art = star:CreateTexture(nil, "OVERLAY")
+        art:SetAllPoints()
+        art:SetTexture(Best.STAR)
+        stars[icon] = star
+    end
+    -- Where there's a name, right after its last letter; rows get reused, so place it each time.
+    if name and name.GetStringWidth then
+        local width, room = name:GetStringWidth() or 0, name:GetWidth() or 0
+        star:ClearAllPoints()
+        star:SetPoint("LEFT", name, "LEFT", (room > 0 and math.min(width, room) or width) + 3, 0)
+    end
+    star:Show()
+end
+
+-- Dungeon Journal shares nothing to hook, so its loot rows are looked over while it's open.
+local function journal(frame)
+    for _, child in ipairs({ frame:GetChildren() }) do
+        if not (child.IsForbidden and child:IsForbidden()) then
+            local item, icon = rawget(child, "item"), rawget(child, "icon")
+            if icon and (item or stars[icon]) then Best.Mark(child, icon, type(item) == "table" and item[1] or nil, rawget(child, "name")) end
+            journal(child)
+        end
+    end
+end
+Best.Journal = journal
+ns.On("PLAYER_LOGIN", function()
+    if not (C_AddOns and C_AddOns.IsAddOnLoaded("ForeverDungeonJournal")) then return end
+    C_Timer.NewTicker(0.4, function()
+        local frame = _G.ForeverDungeonJournalFrame
+        if frame and frame:IsShown() then ns.Safe(journal, frame) end
+    end)
+end)
+
 ---------------------------------------------------------------- what you asked to see
 local SHOW = { { "all", "Everything" }, { "noraid", "No raids" }, { "easy", "Easy things only" }, { "quest", "Quests" },
     { "dungeon", "Dungeons" }, { "raid", "Raids" }, { "crafted", "Crafted" }, { "vendor", "Vendors" }, { "drop", "World drops" } }

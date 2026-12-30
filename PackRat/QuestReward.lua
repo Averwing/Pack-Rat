@@ -112,9 +112,25 @@ local function overlayFor(button, marks)
     return mark
 end
 
+-- The best-in-slot star on the reward pictures, whether or not the other marks are on.
+local function starRewards()
+    local open = QuestFrame and QuestFrame:IsShown()
+    for _, button in ipairs(QuestInfoRewardsFrame and QuestInfoRewardsFrame.RewardButtons or {}) do
+        local kind = button.type
+        local link = open and (kind == "choice" or kind == "reward") and button:IsShown() and GetQuestItemLink(kind, button:GetID())
+        local icon = rawget(button, "Icon") or (button.GetName and button:GetName() and _G[button:GetName() .. "IconTexture"]) or button
+        ns.BestGear.Mark(button, icon, link and Items.IDFromLink(link) or nil)
+    end
+end
+
 local function update(tries)
     clear()
-    if not ns.Get("rewardHint") or not (QuestFrame and QuestFrame:IsShown()) then return end
+    ns.Safe(starRewards)
+    if not (QuestFrame and QuestFrame:IsShown()) then return end
+    if not ns.Get("rewardHint") then
+        if tries > 0 then C_Timer.After(0.3, function() ns.Safe(update, tries - 1) end) end
+        return
+    end
     local list = rewards()
     if not judge(list) then
         if tries > 0 then C_Timer.After(0.3, function() ns.Safe(update, tries - 1) end) end
@@ -170,6 +186,7 @@ end
 
 -- The mark on a roll window's icon.
 function QuestReward.StampRoll(icon, link, tries)
+    ns.BestGear.Mark(icon, icon, link and Items.IDFromLink(link))
     if rollMarks[icon] then rollMarks[icon]:Hide() end
     if not ns.Get("rewardHint") or not link then return end
     local kind, _, price, sure = verdict(link, true)

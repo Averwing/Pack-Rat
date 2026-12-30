@@ -177,6 +177,8 @@ local function decorate(tip, data)
         local says = ns.QuestReward.Line(link, id)
         if says then row(tip, says, nil, 1, 0.82, 0) end
     end
+    if ns.BestGear.IsTop(id) then row(tip, "|T" .. ns.BestGear.STAR .. ":14|t Best in slot", "for your level", 1, 0.82, 0, 0.8, 0.8, 0.8)
+    elseif ns.Recipes.Needed(id, data.hyperlink) then row(tip, "|T" .. ns.BestGear.STAR .. ":14|t You don't have this pattern", nil, 1, 0.82, 0) end
     local quest, name, color = ns.Quests.Set(id)
     if quest then row(tip, "Quest set: " .. name, nil, color[1], color[2], color[3]) end
     if ns.Get("tipOwned") then addOwned(tip, id) end

@@ -29,6 +29,7 @@ This addon is free. If you'd like to support it, you can donate:
 - **Raid supplies.** A Raids tab shows what to bring for your role, and what your professions can farm for the guild. Officers see everything the guild needs.
 - **Stash spots things for you.** A small note tells you when the guild bank or your bank has a recipe, an upgrade or a bigger bag for you.
 - **Gear, plainly.** Every stat you gain and lose, judged by your talents, and "Don't equip it" when it's a bad swap.
+- **Gold stars.** The best you can get for a slot at your level, and patterns you still need, are starred on tooltips, rolls, quest rewards and Dungeon Journal.
 - **Best gear.** A tab with the best upgrades you can get now from bosses, quest rewards, professions, vendors and other drops, and where each comes from. Click a pick to show it on the map.
 - **Find your way.** An arrow and a path on your map and minimap lead you to a tracked pick, with flights, boats and zeppelins.
 - **Your own waypoints.** Type `/waypoint 61.4 22.4` to put a spot on your map and point the arrow at it.
@@ -65,4 +66,4 @@ Everything else works without them.
 2. Copy the `PackRat` folder into `World of Warcraft\_forever_\Interface\AddOns`.
 3. Start the game.
 
-Version 1.2.5. See CHANGELOG.md for what changed.
+Version 1.2.6. See CHANGELOG.md for what changed.
