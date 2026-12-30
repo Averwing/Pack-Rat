@@ -1,11 +1,15 @@
 # Pack Rat - Changelog
 
-## Pack Rat v1.2.6
+## Pack Rat v1.2.7
 
 ### New
 
-- The best item you can get for a slot at your level now says "Best in slot" with a gold star when you hover over it.
-- The same star shows on the item's picture when it comes up for a loot roll, so you can see it without hovering.
-- It also shows on quest reward pictures while you choose, and beside the names of loot in Dungeon Journal.
-- No star when something you already have, worn, in your bags or in your bank, is as good or better.
-- Recipes, patterns and blueprints for your professions that you don't have yet get the star too.
+- Drag the zeppelin or boat sign, or the guild bank note, wherever you like. It stays there.
+- When you open the guild bank, a note says what has been added since your last visit.
+- The restock reminder is now just a chat line, once for each item until you've restocked it. No more pop-up.
+- Stand still on a zeppelin or boat platform for a moment and a sign says where it goes, with the countdown. It goes away after 10 seconds or when you move, and comes back the next time you stop.
+
+### Fixed
+
+- Each timer line can be clicked on its own, so both zeppelins at a tower can be taught.
+- The timer text stays on screen when the minimap sits in a corner.

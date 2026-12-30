@@ -59,6 +59,7 @@ local PAGES = {
         { "storedHue", "... also on reagents in the bank and reagent bag" },
         { "repHint", "REP tag: hand in for reputation" },
         { "lowWarn", "Warn when you run low on potions, food and other supplies" },
+        { "guildNews", "Say what's new when you open the guild bank" },
         { "vendorHint", "SELL tag: a vendor pays about as much as auctions" },
         { "vendorMargin", "Auction may pay this much more (%)", 5, 25, 5 },
         { "disenchantHint", "DE tag: worth more disenchanted" },

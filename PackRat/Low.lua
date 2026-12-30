@@ -99,7 +99,10 @@ local function scan()
     for id, n in pairs(counts) do
         if watched(id) then
             if n > (s.peak[id] or 0) then s.peak[id] = n end
-            if n > limit(s.peak[id]) then s.warned[id] = nil end
+            if n > limit(s.peak[id]) then -- restocked, so it may be mentioned again
+                s.warned[id] = nil
+                if s.shown then s.shown[id] = nil end
+            end
         end
     end
     local quiet = busy()
@@ -144,7 +147,7 @@ end
 local craftsSoon = ns.Debounce(1.5, function() ns.Slowly("crafts", readCrafts) end)
 for _, event in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED" }) do ns.On(event, craftsSoon) end
 
----------------------------------------------------------------- Stash's reminder at login
+---------------------------------------------------------------- Stash's reminder at login, in chat
 local SHOWN = 3
 local note
 
@@ -169,15 +172,15 @@ local function from(id, left)
     return "auction house or vendor"
 end
 
-local function card(low, lines)
+-- Stash holding up a note: something new in the guild bank.
+function Low.Card(title, lines)
     if not (ns.Get("mascot") and ns.Mascot and ns.W) then return end
     local W = ns.W
     if not note then
-        note = CreateFrame("Button", nil, UIParent)
+        note = CreateFrame("Button", "PackRatStash", UIParent)
         note:SetSize(360, 78)
-        note:SetPoint("TOP", 0, -140)
+        note:SetPoint("TOP", 0, -232) -- under the platform signs
         note:SetFrameStrata("HIGH")
-        note:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         local back = note:CreateTexture(nil, "BACKGROUND")
         back:SetAllPoints()
         back:SetColorTexture(0.075, 0.06, 0.05, 0.94)
@@ -185,7 +188,6 @@ local function card(low, lines)
         note.pet:SetPoint("LEFT", 4, 1)
         note.title = W.Text(note, "label")
         note.title:SetPoint("TOPLEFT", 74, -8)
-        note.title:SetText("Stash: time to restock!")
         note.rows = {}
         for i = 1, SHOWN do
             local row = W.Text(note, "faint")
@@ -195,40 +197,30 @@ local function card(low, lines)
             row:SetWordWrap(false)
             note.rows[i] = row
         end
-        note:SetScript("OnClick", function(self, button)
-            -- Right-click: you don't keep these any more.
-            if button == "RightButton" then
-                local s = store()
-                if s then for _, id in ipairs(self.ids) do s.peak[id], s.warned[id] = nil, nil end end
-                ns.Print("Stash won't remind you about those again, until you carry " .. MIN_STOCK .. " or more.")
-            end
-            self:Hide()
-        end)
-        note:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-            GameTooltip:AddLine("Click: close")
-            GameTooltip:AddLine("Right-click: stop reminding me about these", 0.7, 0.7, 0.7)
-            GameTooltip:Show()
-        end)
-        note:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        note:SetScript("OnClick", function(self) self:Hide() end)
+        W.Movable(note, note, "stash", { "TOP", UIParent, "TOP", 0, -232 }, { label = "Guild bank note" })
+        note:Place() -- where you last left it
+        note:SetScript("OnHide", note.StopMovingOrSizing) -- it may time out in your hand
     end
-    note.ids = {}
-    for i = 1, SHOWN do
-        note.rows[i]:SetText(lines[i] or "")
-        if low[i] then note.ids[#note.ids + 1] = low[i].id end
-    end
+    note.title:SetText(title)
+    for i = 1, SHOWN do note.rows[i]:SetText(lines[i] or "") end
+    note.shows = (note.shows or 0) + 1
+    local this = note.shows
     note:Show()
-    C_Timer.After(30, function() if note:IsShown() and not (note.IsMouseOver and note:IsMouseOver()) then note:Hide() end end)
+    C_Timer.After(30, function() if note.shows == this then note:Hide() end end)
 end
+function Low.HideCard() if note then note:Hide() end end
 
 function Low.Login()
     if not ns.db or not ns.Get("lowWarn") then return end
     local s = store()
     if not s then return end
+    -- Only what's newly low: each thing is brought up once, until you've restocked it.
+    s.shown = s.shown or {}
     local counts, low = bags(), {}
     for id, peak in pairs(s.peak) do
         local n = counts[id] or 0
-        if peak >= MIN_STOCK and n <= limit(peak) and watched(id) then low[#low + 1] = { id = id, n = n } end
+        if peak >= MIN_STOCK and n <= limit(peak) and not s.shown[id] and watched(id) then low[#low + 1] = { id = id, n = n } end
     end
     if #low == 0 then return end
     table.sort(low, function(a, b)
@@ -241,11 +233,11 @@ function Low.Login()
         local name = ns.Items.Info(id).name or ("item " .. id)
         lines[i] = ("%s (%s): %s"):format(name, n == 0 and "out" or (n .. " left"), from(id, n))
         said[i] = lines[i]
-        s.warned[id] = true
     end
+    -- The ones past the first few are counted in chat, so they're done too.
+    for _, one in ipairs(low) do s.shown[one.id], s.warned[one.id] = true, true end
     local more = #low - #said
     ns.Print("Stash checked your bags. Restock: " .. table.concat(said, "; ") .. (more > 0 and ("; and %d more."):format(more) or "."))
-    card(low, lines)
 end
 
 local greeted

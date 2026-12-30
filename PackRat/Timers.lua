@@ -189,7 +189,83 @@ function Timers.Lines()
     return lines, docks
 end
 
-local box, shown
+-- One button a line, so each dock can be taught on its own.
+local box, rows, shown = nil, {}, nil
+local function row(i)
+    local b = CreateFrame("Button", nil, box)
+    b:SetPoint("TOP", box, "TOP", 0, -15 * (i - 1))
+    b.text = ns.W.Text(b, "text")
+    b.text:SetPoint("CENTER")
+    b:RegisterForClicks("LeftButtonUp")
+    -- For what can't be seen (the tram, or a ship you aren't on): click as it leaves.
+    b:SetScript("OnClick", function()
+        if shown and shown[i] then ns.Safe(Timers.Saw, shown[i].key) Timers.Update() end
+    end)
+    b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine("Pack Rat")
+        GameTooltip:AddLine("Click a line as that one leaves, to teach its timer.", 0.7, 0.7, 0.7, true)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return b
+end
+
+-- Stand still on a platform and a sign says where this one goes. The closest platform wins,
+-- so the two of a tower don't get mixed up. The game doesn't say how high up you are, so it
+-- waits until you've stopped: climbing a tower doesn't bring it up.
+local ON, STILL, LASTS = 45, 1.5, 10 -- yards, seconds, seconds
+local sign
+local stood, at, here, up -- since when you've stood, where, which dock, since when the sign's up
+local function moving()
+    if not UnitPosition then return true end
+    local north, west = UnitPosition("player")
+    local speed = GetUnitSpeed and GetUnitSpeed("player")
+    if ns.Hidden(north) or ns.Hidden(west) or ns.Hidden(speed) or not north then at = nil return true end
+    -- The position too: a ship carries you while your own speed is nought.
+    local moved = (speed or 0) > 0 or not at or math.abs(north - at[1]) > 0.5 or math.abs(west - at[2]) > 0.5
+    at = { north, west }
+    return moved
+end
+
+function Timers.Sign()
+    if moving() then stood, here, up = nil, nil, nil end
+    stood = stood or GetTime()
+    local dock
+    if showing() and not aboard and not (ns.Towers and ns.Towers.Riding())
+        and not (ns.Flights and ns.Flights.Flying()) and GetTime() - stood >= STILL then
+        if here == nil then -- you haven't moved since, so once is enough
+            local first = near(ON)[1]
+            here = first and first.to and first or false
+        end
+        dock = here
+    end
+    if dock then up = up or GetTime() end
+    if not dock or GetTime() - up >= LASTS then
+        if sign then sign:Hide() end
+        return
+    end
+    if not sign then
+        sign = CreateFrame("Frame", "PackRatPlatform", UIParent)
+        sign:SetFrameStrata("HIGH")
+        sign:SetPoint("TOP", UIParent, "TOP", 0, -150)
+        ns.W.Sheet(sign)
+        ns.W.Movable(sign, sign, "platform", { "TOP", UIParent, "TOP", 0, -150 }, { label = "Platform sign" })
+        sign:Place() -- where you last left it
+        sign:SetScript("OnHide", sign.StopMovingOrSizing) -- it may go while you're dragging
+        sign.name = ns.W.Text(sign, "big")
+        sign.name:SetPoint("TOP", 0, -14)
+        sign.when = ns.W.Text(sign, "text")
+        sign.when:SetPoint("TOP", sign.name, "BOTTOM", 0, -8)
+    end
+    local left, sure = Timers.Next(dock.key)
+    sign.name:SetText(dock.kind:gsub("^%l", string.upper) .. " to " .. dock.to)
+    sign.when:SetText(left and ("Leaves in %s%d:%02d"):format(sure and "" or "about ", math.floor(left / 60), math.floor(left % 60))
+        or "Departure time: still learning")
+    sign:SetSize(math.ceil(math.max(sign.name:GetStringWidth() or 0, sign.when:GetStringWidth() or 0, 180)) + 48, 72)
+    sign:Show()
+end
+
 function Timers.Update()
     local lines, docks = Timers.Lines()
     shown = docks
@@ -199,32 +275,34 @@ function Timers.Update()
     end
     if not box then
         if not Minimap then return end
-        box = CreateFrame("Button", "PackRatTimer", UIParent)
+        box = CreateFrame("Frame", "PackRatTimer", UIParent)
         box:SetPoint("TOP", Minimap, "BOTTOM", 0, -26) -- under where coordinates usually sit
-        box.text = ns.W.Text(box, "text")
-        box.text:SetPoint("TOP")
-        box:RegisterForClicks("LeftButtonUp")
-        -- For what can't be seen (the tram, or a ship you aren't on): click as it leaves.
-        box:SetScript("OnClick", function()
-            if shown and shown[1] then ns.Safe(Timers.Saw, shown[1].key) Timers.Update() end
-        end)
-        box:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-            GameTooltip:AddLine("Pack Rat")
-            GameTooltip:AddLine("Click as the top one leaves, to teach the timer.", 0.7, 0.7, 0.7, true)
-            GameTooltip:Show()
-        end)
-        box:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        box:SetClampedToScreen(true) -- a minimap in the corner would push the words off
     end
-    box.text:SetText(table.concat(lines, "\n"))
-    box:SetSize(260, 15 * #lines)
+    local widest = 0
+    for i = 1, math.max(#lines, #rows) do
+        rows[i] = rows[i] or row(i)
+        if lines[i] then
+            rows[i].text:SetText(lines[i])
+            local width = math.ceil(rows[i].text:GetStringWidth() or 0) + 8
+            rows[i]:SetSize(width, 15)
+            widest = math.max(widest, width)
+            rows[i]:Show()
+        else
+            rows[i]:Hide()
+        end
+    end
+    box:SetSize(math.max(widest, 1), 15 * #lines)
     box:Show()
 end
 
-local ticker, since, updated = CreateFrame("Frame"), 0, 0
+local ticker, since, updated, looked = CreateFrame("Frame"), 0, 0, 0
 ticker:SetScript("OnUpdate", function(_, elapsed)
     since = since + (elapsed or 0)
     updated = updated + (elapsed or 0)
+    looked = looked + (elapsed or 0)
+    -- Often, so the sign goes as soon as you move.
+    if looked >= 0.2 and ns.db then looked = 0 ns.Safe(Timers.Sign) end
     if since < 0.5 then return end
     since = 0
     if not ns.db then return end

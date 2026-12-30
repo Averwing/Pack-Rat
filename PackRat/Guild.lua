@@ -465,8 +465,60 @@ ns.On("CHAT_MSG_ADDON", function(prefix, text, channel, sender)
     elseif text:sub(1, 2) == "T;" then onTab(short, text) elseif text:sub(1, 2) == "Q;" then onQuestion(text) end
 end)
 
+---------------------------------------------------------------- what's new since your visit
+-- record.mine[tab] = { [itemID] = count } as you last saw it. Kept apart from the tabs,
+-- which other members' Pack Rats can bring up to date while you're away.
+local function tally(tab)
+    local out = {}
+    for _, item in pairs(tab.items) do out[item.id] = (out[item.id] or 0) + item.count end
+    return out
+end
+
+-- What there's more of now, over the tabs read today that you have seen before, so
+-- moving something from one tab to another isn't news.
+function Guild.News(record, read)
+    local had, has = {}, {}
+    for n in pairs(read) do
+        local before, tab = record.mine and record.mine[n], record.tabs[n]
+        if before and tab then
+            for id, count in pairs(before) do had[id] = (had[id] or 0) + count end
+            for id, count in pairs(tally(tab)) do has[id] = (has[id] or 0) + count end
+        end
+    end
+    local news = {}
+    for id, count in pairs(has) do
+        if count > (had[id] or 0) then news[#news + 1] = { id = id, n = count - (had[id] or 0) } end
+    end
+    table.sort(news, function(a, b)
+        if a.n ~= b.n then return a.n > b.n end
+        return a.id < b.id
+    end)
+    return news
+end
+
+local function announce(news)
+    if #news == 0 or not ns.Get("guildNews") then return end
+    local lines = {}
+    for i = 1, math.min(#news, 3) do
+        local item = Items.Info(news[i].id)
+        lines[i] = ("%s x%d"):format(item and item.name or ("item " .. news[i].id), news[i].n)
+    end
+    local more = #news - #lines
+    ns.Print("new in the guild bank: " .. table.concat(lines, ", ") .. (more > 0 and (", and %d more."):format(more) or "."))
+    if more > 0 then lines[3] = ("%s, and %d more"):format(lines[3], more) end
+    ns.Low.Card("Stash: new in the guild bank!", lines)
+end
+
+local function remember(record, read, unsure)
+    record.mine = record.mine or {}
+    for n in pairs(read) do
+        if record.tabs[n] and not unsure[n] then record.mine[n] = tally(record.tabs[n]) end
+    end
+end
+
 ---------------------------------------------------------------- looking into the bank
 local open, loaded, waiting, scan = false, {}, nil, 0
+local looked = false -- you've been told what's new, so from here on it counts as seen
 
 function Guild.IsOpen() return open end
 
@@ -528,6 +580,7 @@ local function save()
     if count > 0 then for n in pairs(record.tabs) do if n > count then record.tabs[n] = nil end end end
     Guild.Track(record, now(), fresh, record.savedAt and now() - record.savedAt)
     record.savedAt = now()
+    if looked then remember(record, loaded, suspect) end
     ns.Fire("PACKRAT_GUILD")
 end
 saveSoon = ns.Debounce(0.2, function() ns.Safe(save) end)
@@ -597,7 +650,16 @@ local function nextTab(n, this)
     if not open or this ~= scan then return end
     waiting = nil
     if n > GetNumGuildBankTabs() then
-        C_Timer.After(1.5, function() ns.Safe(function() if open and this == scan then save() share() askLogs(1, this) end end) end)
+        C_Timer.After(1.5, function() ns.Safe(function() if open and this == scan then
+            save()
+            local record = Guild.Record()
+            if record and not looked then
+                announce(Guild.News(record, loaded))
+                remember(record, loaded, suspect)
+                looked = true
+            end
+            share() askLogs(1, this)
+        end end) end)
         return
     end
     if loaded[n] then nextTab(n + 1, this) return end -- the game asked for it itself
@@ -620,6 +682,7 @@ end
 local function opened()
     if open then return end
     open, loaded, scan = true, {}, scan + 1
+    looked = false
     suspect, retry = {}, { tab = 0, times = 0 }
     local this = scan
     -- The game is loading the tab on screen: it goes first.
@@ -630,6 +693,7 @@ local function closed()
     if not open then return end
     share() -- what changed while it was open; it was saved at every change
     open, waiting, suspect = false, nil, {}
+    ns.Low.HideCard()
     ns.Fire("PACKRAT_GUILD")
 end
 ns.On("GUILDBANKFRAME_OPENED", opened)

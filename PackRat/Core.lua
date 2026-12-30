@@ -56,6 +56,7 @@ ns.defaults = {
     storedHue = false,           -- ... also on crafting materials in the bank and in their own bags
     repHint = true,              -- mark things to hand in for reputation
     lowWarn = true,              -- warn when potions, food and other supplies run low
+    guildNews = true,            -- say what's new when you open the guild bank
     auctionHint = true,          -- say when something is worth auctioning
     auctionGain = 500,           -- ... for at least this much more than a vendor
     keepWord = true,             -- a check mark on quest items and oddities, in bags and bank

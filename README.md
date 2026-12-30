@@ -23,7 +23,7 @@ This addon is free. If you'd like to support it, you can donate:
 - **Worth auctioning?** An AH tag marks items that bring clearly more at your faction's auction house, after its cut.
 - **Loot rolls.** See who won what, and look back at past rolls. If you like, turn on Pack Rat's own roll bars, and a banner for the winner.
 - **Your other characters.** Click a name to see their bags and bank on one page.
-- **Shared guild bank.** When a guildmate with Pack Rat opens the guild bank, your copy updates too. Everyone sees how much gold is still needed for the next tab.
+- **Shared guild bank.** When a guildmate with Pack Rat opens the guild bank, your copy updates too. Everyone sees how much gold is still needed for the next tab. When you open it, a note says what's been added since your last visit.
 - **Guild bank tools for officers.** See what to keep, toss, auction, disenchant or give away, and why. Sort items into the tab their label asks for.
 - **Stock levels for officers.** See what piles up, runs low or never moves in the guild bank, and set how many to keep.
 - **Raid supplies.** A Raids tab shows what to bring for your role, and what your professions can farm for the guild. Officers see everything the guild needs.
@@ -32,6 +32,7 @@ This addon is free. If you'd like to support it, you can donate:
 - **Gold stars.** The best you can get for a slot at your level, and patterns you still need, are starred on tooltips, rolls, quest rewards and Dungeon Journal.
 - **Best gear.** A tab with the best upgrades you can get now from bosses, quest rewards, professions, vendors and other drops, and where each comes from. Click a pick to show it on the map.
 - **Find your way.** An arrow and a path on your map and minimap lead you to a tracked pick, with flights, boats and zeppelins.
+- **Zeppelin and boat sign.** Stand still on a platform and it says where it goes and when it leaves.
 - **Your own waypoints.** Type `/waypoint 61.4 22.4` to put a spot on your map and point the arrow at it.
 - **Recipes you can learn.** LEARN marks them in your bags, your bank and the guild bank.
 - **Nothing left unexplained.** Library books, summoning items, holiday items and other odd things tell you what they are for.
@@ -66,4 +67,4 @@ Everything else works without them.
 2. Copy the `PackRat` folder into `World of Warcraft\_forever_\Interface\AddOns`.
 3. Start the game.
 
-Version 1.2.6. See CHANGELOG.md for what changed.
+Version 1.2.7. See CHANGELOG.md for what changed.
