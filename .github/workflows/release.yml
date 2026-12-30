@@ -17,24 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check the setup
+      - name: Upload to CurseForge
         env:
           CF_API_KEY: ${{ secrets.CF_API_KEY }}
-        run: |
-          if [ -z "$CF_API_KEY" ]; then
-            echo "::error::The CF_API_KEY secret is missing"; exit 1
-          fi
-
-      - name: Get the add-on ready
-        run: bash .github/prepare-release.sh
-
-      - uses: BigWigsMods/packager@v2
-        with:
-          # WoW Forever only. The zip is always named PackRat.zip; the project ID is given here.
-          args: -t dist -g forever -p 1898281 -n "{package-name}:Pack Rat {project-version}"
-        env:
-          skip_invalid: "true" # keeps the spaces in the release name
-          CF_API_KEY: ${{ secrets.CF_API_KEY }}
-
-      - name: Make sure it was really packaged
-        run: test -f dist/.release/PackRat.zip || { echo "::error::Nothing was packaged, so nothing was uploaded"; exit 1; }
+        run: python3 .github/upload.py
