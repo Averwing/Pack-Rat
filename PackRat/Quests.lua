@@ -67,6 +67,27 @@ local function indexQuest(id)
     if get(id, "zoneOrSort") == HYJAL and not CHICKEN[id] then hyjal[#hyjal + 1] = id end
 end
 
+-- What each quest gives: the data only says it from the item's side.
+local rewardsOf, rewardsReady = {}, false
+local function readRewards()
+    if not (db and db.Item and db.Item.GetAllIds) then return end
+    local ids, at = db.Item.GetAllIds(), 1
+    local function work()
+        local stop = debugprofilestop() + 4
+        repeat
+            local id = ids[at]
+            if not id then rewardsReady = true return end
+            for _, quest in ipairs(db.Item.Get(id, "questRewards") or {}) do
+                rewardsOf[quest] = rewardsOf[quest] or {}
+                table.insert(rewardsOf[quest], id)
+            end
+            at = at + 1
+        until debugprofilestop() > stop
+        C_Timer.After(0, function() ns.Safe(work) end)
+    end
+    work()
+end
+
 -- A few milliseconds of work per frame, so logging in does not stutter.
 function Quests.Build()
     db = connect()
@@ -86,6 +107,7 @@ function Quests.Build()
             if not id then
                 Quests.ready = true
                 ns.Fire("PACKRAT_QUESTS")
+                C_Timer.After(0, function() ns.Safe(readRewards) end)
                 return
             end
             indexQuest(id)
@@ -442,6 +464,48 @@ function Quests.Verdict(itemID)
         end
     end
     if finished and not open then return "finished", finished end
+end
+
+---------------------------------------------------------------- is it worth farming
+-- How much a reward does for you: 3 an upgrade, 2 your call, 1 off-spec, 0 nothing.
+local function weigh(answer)
+    if answer.kind == "cant" then return 0, "you can't use it" end
+    if answer.kind == "no" then return 0, "not an upgrade" end
+    if answer.off then return 1, "only for your off-spec" end
+    if answer.later then return 3, "an upgrade for later" end
+    if answer.kind == "trade" then return 2, "a trade-off" end
+    return 3, "an upgrade for you"
+end
+
+-- For something your unfinished quests ask for: whether their gear rewards help you.
+-- Returns { [quest] = { name, says, score } }, the best of them with left (how many
+-- you still need, when known), and false while a reward is still loading.
+function Quests.Worth(itemID)
+    if not rewardsReady then return {}, nil, true end
+    local out, top, sure = {}, nil, true
+    for _, quest in ipairs(Quests.For(itemID)) do
+        if (quest.use == "objective" or quest.use == "source") and not quest.done and not quest.repeatable and not quest.locked then
+            local best
+            for _, reward in ipairs(rewardsOf[quest.id] or {}) do
+                local answer, known = ns.Judge.Of("item:" .. reward, reward)
+                if not known then sure = false
+                elseif answer then
+                    local score, says = weigh(answer)
+                    if not best or score > best.score then
+                        best = { score = score, says = says, name = ns.Items.Info(reward).name or ("item " .. reward) }
+                    end
+                end
+            end
+            if best then
+                local bags, bank = ns.Storage.Mine(itemID)
+                best.left = quest.needed and math.max(0, quest.needed - bags - bank)
+                out[quest.id] = best
+                -- One you still need things for beats one you're stocked for.
+                if not top or best.score > top.score or best.score == top.score and top.left == 0 and best.left ~= 0 then top = best end
+            end
+        end
+    end
+    return out, top, sure
 end
 
 ---------------------------------------------------------------- reputation

@@ -33,6 +33,7 @@ This addon is free. If you'd like to support it, you can donate:
 - **Best gear.** A tab with the best upgrades you can get now from bosses, quest rewards, professions, vendors and other drops, and where each comes from. Click a pick to show it on the map.
 - **Find your way.** An arrow and a path on your map and minimap lead you to a tracked pick, with flights, boats and zeppelins.
 - **Zeppelin and boat sign.** Stand still on a platform and it says where it goes and when it leaves.
+- **Roll help.** NEED, GREED or PASS written on loot rolls, and quest items say whether their reward is worth farming.
 - **Your own waypoints.** Type `/waypoint 61.4 22.4` to put a spot on your map and point the arrow at it.
 - **Recipes you can learn.** LEARN marks them in your bags, your bank and the guild bank.
 - **Nothing left unexplained.** Library books, summoning items, holiday items and other odd things tell you what they are for.
@@ -67,4 +68,4 @@ Everything else works without them.
 2. Copy the `PackRat` folder into `World of Warcraft\_forever_\Interface\AddOns`.
 3. Start the game.
 
-Version 1.2.7. See CHANGELOG.md for what changed.
+Version 1.2.8. See CHANGELOG.md for what changed.

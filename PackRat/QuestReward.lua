@@ -164,12 +164,28 @@ local function verdict(link, rolling)
     return answer.kind == "equip" and "equip" or "maybe", nil, price, true
 end
 
+-- A thing to farm for a quest reward: its best reward, or nil.
+local function farm(id)
+    if not (ns.Quests and ns.Quests.Worth) then return nil, true end
+    local _, top, sure = ns.Quests.Worth(id)
+    return top, sure
+end
+
 -- One short line for a roll bar, so the choice is quick: text, sure.
 function QuestReward.RollAdvice(link)
     local id = link and not ns.Hidden(link) and Items.IDFromLink(link)
     if not id then return nil, true end
     local answer, sure = ns.Judge.Of(link, id)
     if not sure then return nil, false end
+    if not answer then
+        local top, known = farm(id)
+        if not known then return nil, false end
+        if top and top.left ~= 0 and top.score == 3 then return "|cff4dff4dNeed: for " .. top.name .. "|r", true end
+        if top and top.left ~= 0 and top.score == 2 then return "|cffffd100Your call: for " .. top.name .. "|r", true end
+        if not top and ns.Quests and ns.Quests.Verdict and ns.Quests.Verdict(id) == "finished" then
+            return "|cffb0b0b0Pass: you've done that quest|r", true
+        end
+    end
     local price = select(11, C_Item.GetItemInfo(id)) or 0
     local sells = price > 0 and (", sells " .. Items.ShortMoney(price)) or ""
     if not answer then return price > 0 and ("|cffb0b0b0Greed: sells " .. Items.ShortMoney(price) .. "|r") or nil, true end
@@ -184,20 +200,53 @@ function QuestReward.RollAdvice(link)
     return "|cff4dff4dNeed: upgrade" .. how .. " for " .. (answer.spec or "you") .. "|r", true
 end
 
+-- One word for the roll: NEED when it's an upgrade or a quest of yours takes it for one,
+-- PASS when the quests that take it are behind you, GREED when you don't really need it.
+-- nil for a trade-off and the like, and for things that are nobody's quest and not gear.
+local WORD = { NEED = { 0.3, 1, 0.3 }, GREED = { 1, 0.82, 0 }, PASS = { 0.75, 0.75, 0.75 } }
+function QuestReward.RollWord(link)
+    local id = link and not ns.Hidden(link) and Items.IDFromLink(link)
+    if not id then return nil, true end
+    local answer, sure = ns.Judge.Of(link, id)
+    if not sure then return nil, false end
+    if answer then
+        if answer.kind == "no" or answer.kind == "cant" or answer.off then return "GREED", true end
+        if answer.kind == "equip" and not answer.later then return "NEED", true end
+        return nil, true
+    end
+    local top, known = farm(id)
+    if not known then return nil, false end
+    if top then
+        if top.left == 0 or top.score < 2 then return "GREED", true end
+        return top.score == 3 and "NEED" or nil, true
+    end
+    if ns.Quests and ns.Quests.Verdict and ns.Quests.Verdict(id) == "finished" then return "PASS", true end
+    return nil, true
+end
+
 -- The mark on a roll window's icon.
 function QuestReward.StampRoll(icon, link, tries)
     ns.BestGear.Mark(icon, icon, link and Items.IDFromLink(link))
     if rollMarks[icon] then rollMarks[icon]:Hide() end
     if not ns.Get("rewardHint") or not link then return end
-    local kind, _, price, sure = verdict(link, true)
-    if not sure then
+    local word, known = QuestReward.RollWord(link)
+    local kind, _, _, sure = verdict(link, true)
+    if not known or not word and not sure then
         if (tries or 6) > 0 then C_Timer.After(0.5, function() ns.Safe(QuestReward.StampRoll, icon, link, (tries or 6) - 1) end) end
         return
     end
-    if not kind then return end
+    if not word and not kind then return end
     local mark = overlayFor(icon, rollMarks)
-    mark.value:SetText(kind == "sell" and ns.Get("slotValues") and Items.ShortMoney(price) or "")
-    ns.BagFrames.Stamp(mark, kind, 1)
+    mark.value:ClearAllPoints()
+    if word then
+        mark.value:SetPoint("BOTTOM", 0, 2)
+        mark.value:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
+        mark.value:SetTextColor(WORD[word][1], WORD[word][2], WORD[word][3])
+    else
+        mark.value:SetPoint("TOPLEFT", 1, -2)
+    end
+    mark.value:SetText(word or "")
+    ns.BagFrames.Stamp(mark, not word and kind or nil, 1)
     mark:Show()
 end
 

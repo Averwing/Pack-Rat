@@ -99,6 +99,7 @@ local function status(quest)
 end
 
 local SIDE = { Alliance = "|cff5fa8ff", Horde = "|cffff6050" }
+local WORTH = { [0] = { 0.6, 0.6, 0.6 }, [1] = { 1, 0.6, 0.2 }, [2] = { 1, 0.82, 0 }, [3] = { 0.3, 1, 0.3 } }
 local function addQuests(tip, id)
     local all = IsShiftKeyDown()
     local quests = {}
@@ -116,6 +117,7 @@ local function addQuests(tip, id)
         row(tip, "|cffffd100!|r " .. #quests .. " quests" .. (quests[1].zone and " in " .. quests[1].zone or ""), "repeatable (hold Shift)", 1, 1, 1, 0.4, 0.7, 1)
         return
     end
+    local worth, top, sure = ns.Quests.Worth(id)
     for i, quest in ipairs(quests) do
         if i > limit then
             row(tip, ("%d more quests%s"):format(#quests - limit, all and "" or " (hold Shift)"), nil, 0.6, 0.6, 0.6)
@@ -131,6 +133,19 @@ local function addQuests(tip, id)
             if bank > 0 then have = have .. (" (+%d in bank)"):format(bank) end
         end
         if quest.zone or have then row(tip, "   " .. (quest.zone or ""), have, 0.6, 0.6, 0.6) end
+        local reward = worth[quest.id]
+        if reward then
+            local color = WORTH[reward.score]
+            row(tip, "   Reward: " .. reward.name, reward.says, 0.6, 0.6, 0.6, color[1], color[2], color[3])
+        end
+    end
+    if top and sure then
+        local says
+        if top.score < 2 then says = "no, these rewards won't help you"
+        elseif top.left == 0 then says = "no, you have enough"
+        else says = (top.score == 3 and "yes" or "your call") .. (top.left and (", %d more"):format(top.left) or "") end
+        local color = WORTH[top.left == 0 and 0 or top.score]
+        row(tip, "Farm it?", says, 1, 0.84, 0.48, color[1], color[2], color[3])
     end
 end
 
