@@ -22,6 +22,7 @@ This addon is free. If you'd like to support it, you can donate:
 - **Quest items explained.** See which quests use an item and whether you've finished them.
 - **Worth auctioning?** An AH tag marks items that bring clearly more at your faction's auction house, after its cut.
 - **What to buy.** An auction house tab lists the raid potions, flasks, bandages and quest items you still need, with materials, the cheaper way to get them and where to farm them.
+- **Where to farm it.** Hover a material to see the best zones for it, for the herbs, ore and leather your character can gather.
 - **Loot rolls.** See who won what, and look back at past rolls. If you like, turn on Pack Rat's own roll bars, and a banner for the winner.
 - **Your other characters.** Click a name to see their bags and bank on one page.
 - **Shared guild bank.** When a guildmate with Pack Rat opens the guild bank, your copy updates too. Everyone sees how much gold is still needed for the next tab. When you open it, a note says what's been added since your last visit.

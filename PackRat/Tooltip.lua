@@ -215,6 +215,12 @@ local function decorate(tip, data)
         end
     end
     if ns.Get("tipQuests") then addQuests(tip, id) end
+    -- Where to get a material yourself.
+    if ns.BuyList.GroundAt then
+        local where, more = ns.BuyList.GroundAt(id)
+        if where then row(tip, where, nil, 0.86, 0.83, 0.76) end
+        if more then row(tip, "   " .. more, nil, 0.66, 0.64, 0.6) end
+    end
     local says, place = ns.BestGear.From(id)
     if place then row(tip, says, place, 0.86, 0.83, 0.76, 1, 1, 1) end
     if ns.Get("tipAdvice") then

@@ -224,6 +224,9 @@ for _, kind in ipairs({
     [13468] = { 300, "rare: Winterspring, Burning Steppes" },
     [248821] = { 300, "Mount Hyjal" },
     [248823] = { 300, "Mount Hyjal" },
+    [2452] = { 50, "with Mageroyal: the Barrens, Loch Modan" },
+    [8153] = { 210, "with Purple Lotus: Stranglethorn" },
+    [8845] = { 245, "caves in the Hinterlands, Maraudon" },
     } },
     { 186, "Mining", {
     [2770] = { 1, "Durotar, Mulgore, Elwynn Forest" },
@@ -240,6 +243,20 @@ for _, kind in ipairs({
     [12363] = { 230, "thorium in Un'Goro, Winterspring" },
     [12365] = { 245, "Un'Goro, Winterspring, Burning Steppes" },
     [7912] = { 175, "Badlands, Tanaris, the Hinterlands" },
+    [774] = { 1, "copper veins in Durotar, Elwynn Forest" },
+    [818] = { 1, "copper veins in Durotar, Elwynn Forest" },
+    [1206] = { 65, "tin veins in Hillsbrad, Ashenvale" },
+    [1210] = { 65, "tin veins in Hillsbrad, Ashenvale" },
+    [1529] = { 125, "iron veins in Arathi, Desolace" },
+    [1705] = { 65, "tin veins in Hillsbrad, Ashenvale" },
+    [3864] = { 125, "iron veins in Arathi, Desolace" },
+    [7909] = { 175, "mithril veins in Badlands, Tanaris" },
+    [7910] = { 175, "mithril veins in Badlands, Tanaris" },
+    [11370] = { 230, "Burning Steppes, Searing Gorge, Blackrock Depths" },
+    [12361] = { 230, "thorium veins in Un'Goro, Winterspring" },
+    [12364] = { 230, "thorium veins in Un'Goro, Winterspring" },
+    [12799] = { 230, "thorium veins in Un'Goro, Winterspring" },
+    [12800] = { 230, "thorium veins in Un'Goro, Winterspring" },
     } },
     { 393, "Skinning", {
     [2318] = { 1, "beasts in Mulgore, the Barrens, Westfall" },
@@ -247,23 +264,151 @@ for _, kind in ipairs({
     [4234] = { 150, "Thousand Needles, Stranglethorn" },
     [4304] = { 200, "Feralas, Tanaris, the Hinterlands" },
     [8170] = { 250, "Un'Goro Crater, Winterspring" },
+    [783] = { 1, "beasts in Mulgore, the Barrens, Westfall" },
+    [2934] = { 1, "beasts in Mulgore, the Barrens, Westfall" },
+    [4232] = { 75, "Ashenvale, Hillsbrad, Wetlands" },
+    [4235] = { 150, "Thousand Needles, Stranglethorn" },
+    [5784] = { 75, "murlocs in Westfall, Redridge" },
+    [5785] = { 150, "murlocs in Wetlands, Hillsbrad" },
+    [6470] = { 75, "Wailing Caverns and its caves" },
+    [6471] = { 75, "Wailing Caverns and its caves" },
+    [7286] = { 100, "whelps in Redridge Mountains" },
+    [7287] = { 125, "whelps in Wetlands" },
+    [7392] = { 175, "whelps in Swamp of Sorrows" },
+    [8154] = { 200, "scorpids in Tanaris, Desolace" },
+    [8165] = { 225, "dragonkin in Badlands, Swamp of Sorrows" },
+    [8167] = { 225, "turtles in the Hinterlands, Tanaris" },
+    [8169] = { 200, "Feralas, Tanaris, the Hinterlands" },
+    [8171] = { 250, "Un'Goro Crater, Winterspring" },
+    [15408] = { 270, "scorpids in Burning Steppes, Silithus" },
+    [15412] = { 260, "green dragonkin, Sunken Temple" },
+    [15414] = { 275, "red dragonkin" },
+    [15415] = { 285, "blue dragonkin in Azshara, Winterspring" },
+    [15416] = { 285, "black dragonkin, Burning Steppes" },
+    [15417] = { 290, "devilsaurs in Un'Goro Crater" },
+    [15419] = { 285, "bears in Felwood, Winterspring" },
+    [15422] = { 285, "frostsabers in Winterspring" },
+    [15423] = { 285, "chimaeras in Winterspring, Azshara" },
     } } }) do
     for id, spot in pairs(kind[3]) do FARM[id] = { line = kind[1], name = kind[2], skill = spot[1], where = spot[2] } end
 end
 -- Bars and grinding stones are farmed as the ore or stone they are made of.
 for item, from in pairs({ [2840] = 2770, [3576] = 2771, [2842] = 2775, [3575] = 2772, [3577] = 2776, [3860] = 3858, [6037] = 7911, [12359] = 10620,
-    [2841] = 2771, [3859] = 2772, [12655] = 10620, [3470] = 2835, [3478] = 2836, [3486] = 2838, [7966] = 7912, [12644] = 12365, [12404] = 12365 }) do
+    [2841] = 2771, [3859] = 2772, [12655] = 10620, [3470] = 2835, [3478] = 2836, [11371] = 11370, [3486] = 2838, [7966] = 7912, [12644] = 12365, [12404] = 12365 }) do
     local ore = FARM[from]
-    if ore then FARM[item] = { line = ore.line, name = ore.name, skill = ore.skill, where = ore.where, ore = true } end
+    if ore then FARM[item] = { line = ore.line, name = ore.name, skill = ore.skill, where = ore.where, ore = true, from = from } end
 end
 
+-- Where the nodes are: QuestieDB's object numbers, so zones can be put in order by
+-- how many places a node can appear in each.
+local VEINS = {
+    copper = { 1731,2055,3763,103713,181248 },
+    tin = { 1732,2054,3764,103711,181249 },
+    silver = { 1733,105569,73940 },
+    iron = { 1735,73939 },
+    gold = { 1734,150080,181109,73941 },
+    mithril = { 2040,150079,176645,123310 },
+    truesilver = { 2047,150081,181108,123309 },
+    darkiron = { 165658 },
+    rich = { 175404,177388 },
+    thorium = { 324,150082,176643,175404,177388 },
+}
+local NODES = {
+    [774] = { VEINS.copper, "copper veins" },
+    [818] = { VEINS.copper, "copper veins" },
+    [1206] = { VEINS.tin, "tin veins" },
+    [1210] = { VEINS.tin, "tin veins" },
+    [1529] = { VEINS.iron, "iron veins" },
+    [1705] = { VEINS.tin, "tin veins" },
+    [2770] = { VEINS.copper, nil },
+    [2771] = { VEINS.tin, nil },
+    [2772] = { VEINS.iron, nil },
+    [2775] = { VEINS.silver, nil },
+    [2776] = { VEINS.gold, nil },
+    [2835] = { VEINS.copper, "copper veins" },
+    [2836] = { VEINS.tin, "tin veins" },
+    [2838] = { VEINS.iron, "iron veins" },
+    [3858] = { VEINS.mithril, nil },
+    [3864] = { VEINS.iron, "iron veins" },
+    [7909] = { VEINS.mithril, "mithril veins" },
+    [7910] = { VEINS.mithril, "mithril veins" },
+    [7911] = { VEINS.truesilver, nil },
+    [7912] = { VEINS.mithril, "mithril veins" },
+    [10620] = { VEINS.thorium, nil },
+    [11370] = { VEINS.darkiron, nil },
+    [12361] = { VEINS.rich, "rich thorium veins" },
+    [12363] = { VEINS.rich, "rich thorium veins" },
+    [12364] = { VEINS.rich, "rich thorium veins" },
+    [12365] = { VEINS.thorium, "thorium veins" },
+    [12799] = { VEINS.rich, "rich thorium veins" },
+    [12800] = { VEINS.rich, "rich thorium veins" },
+    [765] = { { 1617,3725,657380,657457 } },
+    [785] = { { 1620,3727,657384,657459 } },
+    [2447] = { { 1618,3724,657382,657456 } },
+    [2449] = { { 1619,3726,657383,657458 } },
+    [2450] = { { 1621,3729,657385,657460 } },
+    [2453] = { { 1622,3730,657386,657461 } },
+    [3355] = { { 1623,657387 } },
+    [3356] = { { 1624,657388 } },
+    [3357] = { { 2041,657390 } },
+    [3358] = { { 2043,657392 } },
+    [3369] = { { 1628,657389 } },
+    [3818] = { { 2042,657391 } },
+    [3819] = { { 2044,657393 } },
+    [3820] = { { 2045,618987,657394 } },
+    [3821] = { { 2046,657397 } },
+    [4625] = { { 2866,657395 } },
+    [8831] = { { 142140,180165,657396 } },
+    [8836] = { { 142141,176642,657398,657468 } },
+    [8838] = { { 142142,176636,180164,657399,657462 } },
+    [8839] = { { 142143,183046,657400 } },
+    [8845] = { { 142144,657401 } },
+    [8846] = { { 142145,176637,657402,657463 } },
+    [13463] = { { 176584,176639,180168,657404,657465 } },
+    [13464] = { { 176583,176638,180167,657403,657464 } },
+    [13465] = { { 176586,176640,180166,657405,657466 } },
+    [13466] = { { 176587,176641,657408,657467 } },
+    [13467] = { { 176588,619105,657406 } },
+    [13468] = { { 176589,657409 } },
+    [248821] = { { 566786,657410 } },
+    [248823] = { { 566788,657411 } },
+    [2452] = { { 1620, 3727, 657384, 657459, 1621, 3729, 657385, 657460 }, "with Mageroyal and Briarthorn" },
+    [8153] = { { 142140, 180165, 657396 }, "with Purple Lotus" },
+}
+local ranked = {} -- [id] = "best zone, next, third", or false
+local function best(id)
+    if ranked[id] ~= nil then return ranked[id] end
+    local node, db = NODES[id], ns.Quests.Database and ns.Quests.Database()
+    if not node or not (db and db.Object and db.Object.spawns) then return false end
+    local seen, order = {}, {}
+    for _, object in ipairs(node[1]) do
+        for zone, spots in pairs(db.Object.spawns(object) or {}) do
+            local z = seen[zone]
+            if not z then z = { zone = zone, n = 0 } seen[zone] = z order[#order + 1] = z end
+            -- Spots right beside each other count once.
+            for _, spot in ipairs(spots) do
+                local key = math.floor(spot[1] / 2) * 100 + math.floor(spot[2] / 2)
+                if not z[key] then z[key] = true z.n = z.n + 1 end
+            end
+        end
+    end
+    table.sort(order, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.zone < b.zone end)
+    local names = {}
+    for _, z in ipairs(order) do
+        local name = ns.Places.ZoneName(z.zone)
+        if name then names[#names + 1] = name end
+        if #names == 3 then break end
+    end
+    ranked[id] = #names > 0 and (node[2] and node[2] .. " in " or "") .. table.concat(names, ", ") or false
+    return ranked[id]
+end
 -- "Farm: Winterspring (your Herbalism 300)", only when the character you are on gathers it.
 local function farm(id)
     local spot = FARM[id]
     local rank = spot and ns.Recipes.Skill(spot.line)
     if not rank then return nil end
     local short = rank < spot.skill and ", needs " .. spot.skill or ""
-    return ("%s: %s (%s %d%s)"):format(spot.ore and "Or mine" or "Or farm", spot.where, spot.name, rank, short)
+    return ("%s: %s (%s %d%s)"):format(spot.ore and "Or mine" or "Or farm", best(spot.from or id) or spot.where, spot.name, rank, short)
 end
 BuyList.FarmAt = farm
 
@@ -280,17 +425,25 @@ local function findAt(id)
     local db = ns.Quests.Database and ns.Quests.Database()
     local drops = db and db.Item.npcDrops(id)
     local zones, order = {}, {}
+    local function add(zone, name, count)
+        if not zones[zone] then zones[zone] = { n = 0, top = 0 } order[#order + 1] = zone end
+        local z = zones[zone]
+        z.n = z.n + count
+        if count > z.top then z.top, z.name = count, name end
+    end
     for _, npc in ipairs(drops or {}) do
-        local zone = db.Npc.zoneID(npc) or 0
         local name = db.Npc.name(npc)
-        if name and zone > 0 then
-            if not zones[zone] then zones[zone] = {} order[#order + 1] = zone end
-            table.insert(zones[zone], name)
+        local spawns = name and db.Npc.spawns and db.Npc.spawns(npc)
+        if spawns then
+            for zone, spots in pairs(spawns) do if zone > 0 then add(zone, name, #spots) end end
+        elseif name then
+            local zone = db.Npc.zoneID(npc) or 0
+            if zone > 0 then add(zone, name, 1) end
         end
     end
     if #order == 0 then return nil end
-    table.sort(order, function(a, b) if #zones[a] ~= #zones[b] then return #zones[a] > #zones[b] end return a < b end)
-    local zone, names = order[1], zones[order[1]]
+    table.sort(order, function(a, b) if zones[a].n ~= zones[b].n then return zones[a].n > zones[b].n end return a < b end)
+    local zone = order[1]
     local seen, loots = ns.Learned.Rate(id) -- counted by you and other Pack Rats
     local percent = seen or chance(id)
     local more = #drops - 1
@@ -303,7 +456,40 @@ local function findAt(id)
         -- You can buy it: farming is only the other way, and often not the only place.
         title = "Or farm it: " .. (ns.Places.ZoneName(zone) or "another zone")
             .. (percent and ", about " .. percent .. "%" or ""),
-        why = (also and "Also " .. also .. ". " or "") .. names[1] .. (more > 0 and (" and %d more"):format(more) or "") .. rate }
+        why = (also and "Also " .. also .. ". " or "") .. zones[zone].name .. (more > 0 and (" and %d more"):format(more) or "") .. rate }
+end
+
+-- What a vendor sells for crafting: nothing to farm.
+local SOLD = {}
+for _, id in ipairs({ 2320, 2321, 4291, 8343, 14341, 2324, 2604, 2605, 4340, 4341, 4342, 6260, 6261, 10290, 3371, 3372, 8925, 18256,
+    4289, 2880, 3466, 18567, 3857, 4470, 2678, 2692, 3713 }) do SOLD[id] = true end
+
+local CLOTH = { [2589] = "Westfall, the Barrens", [2592] = "Redridge, Hillsbrad", [4306] = "Arathi, Stranglethorn",
+    [4338] = "Tanaris, the Hinterlands", [14047] = "the Plaguelands, Winterspring" }
+
+local found = {} -- [id] = the lines for a tooltip, looked up once
+ns.On("PACKRAT_LEARNED", function() found = {} end)
+
+-- Where to get a material yourself, for its tooltip: what you gather or fish with the
+-- character you are on, and otherwise the creatures that drop it.
+function BuyList.GroundAt(id)
+    local function plain(text) return (text:gsub("^Or (%l)", string.upper)) end
+    local ground = farm(id)
+    if ground then return plain(ground) end
+    if FARM[id] then return nil end -- gathered, and not by this character
+    if FISH[id] then
+        local at = findAt(id)
+        if not at then return nil end
+        return plain(at.title), at.why
+    end
+    local item = ns.Items.Info(id)
+    if SOLD[id] or not item or item.class ~= 7 then return nil end
+    if found[id] == nil then
+        local at = findAt(id)
+        found[id] = at and { plain(at.title), at.why } or false
+    end
+    if found[id] then return found[id][1], found[id][2] end
+    if CLOTH[id] then return "Farm it: humanoids in " .. CLOTH[id] end
 end
 
 -- The same for quests: { mine, later } with only what is still missing.
