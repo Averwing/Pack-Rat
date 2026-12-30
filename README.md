@@ -16,7 +16,7 @@ This addon is free. If you'd like to support it, you can donate:
 - **Never sell an upgrade by mistake.** Gear that is better than what you wear says EQUIP. Hover it to see why it is better for your spec and talents.
 - **Your equipment sets are safe.** Gear saved in a set gets a green check mark and is never marked to sell or toss.
 - **Equip or auction?** See both sides of an upgrade that also sells well.
-- **Your potions are yours.** Food, potions, bandages, spell reagents and keys are never marked to sell, auction or toss.
+- **Your potions are yours.** Healing food, potions, bandages, spell reagents and keys are never marked to sell, auction or toss. Scrolls, elixirs and buff food are judged for your spec.
 - **Reputation items.** Items you can hand in for reputation say REP, and hovering one tells you who takes it and where.
 - **Prices on your bag slots.** See what a vendor pays without visiting one.
 - **Quest items explained.** See which quests use an item and whether you've finished them.
@@ -30,7 +30,7 @@ This addon is free. If you'd like to support it, you can donate:
 - **Stash spots things for you.** A small note tells you when the guild bank or your bank has a recipe, an upgrade or a bigger bag for you.
 - **Gear, plainly.** Every stat you gain and lose, judged by your talents, and "Don't equip it" when it's a bad swap.
 - **Gold stars.** The best you can get for a slot at your level, and patterns you still need, are starred on tooltips, rolls, quest rewards and Dungeon Journal.
-- **Best gear.** A tab with the best upgrades you can get now from bosses, quest rewards, professions, vendors and other drops, and where each comes from. Click a pick to show it on the map.
+- **Best gear.** A tab with the best upgrades you can get now from bosses, quest rewards, professions, vendors and other drops, and where each comes from. Click a pick to show it on the map. Dungeon sets and Raid sets list every class set piece and how to get it.
 - **Find your way.** An arrow and a path on your map and minimap lead you to a tracked pick, with flights, boats and zeppelins.
 - **Zeppelin and boat sign.** Stand still on a platform and it says where it goes and when it leaves.
 - **Roll help.** NEED, GREED or PASS written on loot rolls, and quest items say whether their reward is worth farming.
@@ -68,4 +68,4 @@ Everything else works without them.
 2. Copy the `PackRat` folder into `World of Warcraft\_forever_\Interface\AddOns`.
 3. Start the game.
 
-Version 1.2.8. See CHANGELOG.md for what changed.
+Version 1.2.9. See CHANGELOG.md for what changed.

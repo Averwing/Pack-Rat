@@ -104,6 +104,9 @@ local function other(me)
     return alt
 end
 
+-- Your second spec, when it is another job; else nil.
+function Judge.Alt() return other(Judge.Me()) end
+
 ---------------------------------------------------------------- scoring
 local function placeOf(link) return (select(4, C_Item.GetItemInfoInstant(link))) end
 local function weight(me, key, place, offHand)

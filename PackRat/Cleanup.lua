@@ -534,6 +534,24 @@ local function advise(id)
         end
         return brings and auctionRows(crafts, "Or auction it", info, brings, vendor, age) or crafts
     end
+    local fits, stat, spec = ns.Buffs.Of(id)
+    if fits == "good" then return { { "Keep", ("%s helps your %s"):format(stat, spec), "keep" } } end
+    if fits == "some" then return { { "Keep if you like", ("%s is a small help for %s"):format(stat, spec), "keep" } } end
+    if fits == "other" then return { { "Keep for your other spec", ("%s helps %s"):format(stat, spec), "keep" } } end
+    if fits == "none" then
+        local why = { "Why", ("%s does little for %s"):format(stat, spec) }
+        local count = math.max(info.stackCount or 1, (ns.Storage.Mine(id)))
+        local brings, vendor, age = ns.Prices.WorthAuction(info)
+        if brings then
+            local rows = auctionRows({}, "Auction it", info, brings, vendor, age)
+            rows[#rows + 1] = why
+            return rows
+        end
+        if vendorPays(id) > 0 then
+            return { { "Sell it to a vendor" .. (count > 1 and " (" .. count .. ")" or ""), "for " .. Items.ShortMoney(vendorPays(id, count)), "go" }, why }
+        end
+        return { { "Get rid of it", why[2], "go" } }
+    end
     local better, amounts = ns.Prices.Disenchant(info, false)
     if better then
         local worth = amounts.disenchant and "about " .. Items.ShortMoney(amounts.disenchant) .. " in materials" or "for the materials"
@@ -957,7 +975,7 @@ function Cleanup.KeepWord(id, bag, slot)
         -- food and potions, and whatever the advice says to keep. Never junk.
         elseif item.name and item.quality ~= 0 and not useless(id) and (Items.IsKept(id) or Items.IsKey(id) or id == HEARTHSTONE
             or TOOLS[id] or item.class == PROFESSION or item.class == WEAPON and item.subclass == FISHING_POLE
-            or forUse(id) or rows and rows[1] and (rows[1][3] == "keep" or not rows.basic and rows[1][1]:find("^Keep"))) then words[id] = "keep"
+            or forUse(id) and ns.Buffs.Of(id) ~= "none" or rows and rows[1] and (rows[1][3] == "keep" or not rows.basic and rows[1][1]:find("^Keep"))) then words[id] = "keep"
         elseif item.name then words[id] = false end
     end
     return words[id] == "keep"
@@ -980,6 +998,10 @@ function Cleanup.Mark(bag, slot, info)
     if not Items.IsKept(info.itemID) and marks[bag * 1000 + slot] ~= "auction" and biggerBag(info.itemID) then return "equip" end
     local recipe = toLearn(info.itemID, info.hyperlink)
     if recipe then return recipe.state == "learn" and "learn" or "keep" end
+    if ns.Buffs.Of(info.itemID) == "none" and not ns.Quests.Progress(info.itemID) then
+        if ns.Prices.WorthAuction(info) then return "auction" end
+        if vendorPays(info.itemID) > 0 then return "sell" end
+    end
     local mark = marks[bag * 1000 + slot]
     if not FIRST[mark or ""] then
         local progress = ns.Quests.Progress(info.itemID)

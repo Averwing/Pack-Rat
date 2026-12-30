@@ -757,7 +757,7 @@ local function toolbar(who)
         page.order = W.Button(page, "", 116, function()
             choose(page.order, ORDER, function() return ns.Get("gearOrder") end, function(key) ns.Set("gearOrder", key) end)
         end)
-        page.order:SetPoint("TOPLEFT", 2, -2)
+        page.order:SetPoint("TOPLEFT", 2, ns.Sets and -30 or -2)
         page.show = W.Button(page, "", 134, function()
             local items = {}
             for _, choice in ipairs(SHOW) do
@@ -808,6 +808,20 @@ function Best.Draw(parent, width, text, who)
     for _, head in ipairs(heads) do head:Hide() end
     Best.other = other
     toolbar(who)
+    local sets = ns.Sets
+    if sets then
+        if leveling then sets.kind = nil; sets.Hide(); sets.HideToolbar() else sets.Toolbar(page) end
+        if sets.kind then
+            for _, b in ipairs({ page.order, page.show, page.slot, page.level }) do b:Hide() end
+            if page.gear then page.gear:Hide() end
+            if ns.Leveling then ns.Leveling.Hide() end
+            local height = sets.Draw(page, width, 58, text)
+            page:SetHeight(height)
+            return height
+        end
+        sets.Hide()
+    end
+    page.level:Show()
     if leveling and ns.Leveling then
         if page.gear then page.gear:Hide() end
         local height = ns.Leveling.Draw(page, width, 30, who)
@@ -816,14 +830,15 @@ function Best.Draw(parent, width, text, who)
     end
     if ns.Leveling then ns.Leveling.Hide() end
     local can, top = not other and ns.Gear and ns.Gear.Can(), 30
+    if sets then top = 58 end -- the filters sit under the set buttons
     if can then
         if not page.gear then
             page.gear = W.Button(page, "", 230, function() ns.Gear.Choose() end)
-            page.gear:SetPoint("TOPLEFT", 2, -30)
+            page.gear:SetPoint("TOPLEFT", 2, sets and -58 or -30)
         end
         page.gear:SetText(can == "back" and "Turn other gear add-ons back on" or "Switch other gear add-ons off")
         page.gear:Show()
-        top = 58
+        top = sets and 86 or 58
     elseif page.gear then page.gear:Hide() end
     local all = {}
     if other then
@@ -877,6 +892,7 @@ end
 
 -- For the line under the list.
 function Best.Status()
+    if ns.Sets and ns.Sets.kind and not leveling then return ns.Sets.Status() end
     if leveling then return "Click: show on map. Right-click: show me the way." end
     if Best.other then
         local saved = ns.db.bestGear and ns.db.bestGear[Best.other]
