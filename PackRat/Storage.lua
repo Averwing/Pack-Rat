@@ -32,10 +32,37 @@ local function myRecord(leaving)
     char.hardcore = C_GameRules and C_GameRules.IsHardcoreActive and C_GameRules.IsHardcoreActive() or nil
     -- While logging out the game may answer 0, which would wipe what we know.
     local money = GetMoney()
-    if not leaving or money > 0 then char.money = money end
+    if not leaving or money > 0 then char.money, char.ownMoney = money, true end
     char.time = time()
     return char
 end
+
+-- Titan Panel's gold plugin knows what every character had when last played. For the
+-- ones Pack Rat hasn't seen itself, take it from there, so nobody has to be logged in.
+-- Titan files them as "Name@Realm"; its data is only read, never changed.
+function Storage.GoldFromTitan()
+    local players = type(TitanSettings) == "table" and TitanSettings.Players
+    local me, realm = Storage.Me(), GetRealmName and GetRealmName()
+    if type(players) ~= "table" or not me or not realm then return 0 end
+    local home, changed = me:match("^Player%-(%d+)%-"), 0
+    for id, char in pairs(ns.db.roster) do
+        if id ~= me and not char.ownMoney and char.name and id:match("^Player%-(%d+)%-") == home then
+            local found = players[char.name .. "@" .. realm]
+            local money = found and found.Gold and tonumber(found.Gold.gold)
+            local side = found and found.Info and found.Info.faction
+            if money and (not side or not char.faction or side == char.faction)
+                and (money > 0 or char.money == nil) and money ~= char.money then
+                char.money, changed = money, changed + 1
+            end
+        end
+    end
+    if changed > 0 then Storage.Changed() end
+    return changed
+end
+
+ns.On("PLAYER_ENTERING_WORLD", function()
+    if C_Timer then C_Timer.After(5, function() ns.Safe(Storage.GoldFromTitan) end) end
+end)
 
 ---------------------------------------------------------------- reading
 -- { id, size, items = { [slot] = { id, count, quality, link } }, used } or nil

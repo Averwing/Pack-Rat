@@ -1,7 +1,11 @@
-# Changelog
+# Pack Rat - Changelog
 
-## Pack Rat v1.2.9
+## Pack Rat v1.2.10
 
 ### New
-- Class sets on the Best gear page: press **Dungeon sets** or **Raid sets** to see every piece for any class and spec, which ones you have, and how to get each one.
-- Scrolls, elixirs and buff food are now judged for your spec: keep the ones that help you, sell or auction the ones that don't.
+
+- With Titan Panel's Gold plugin on, the character list fills in your other characters' gold from it, so you don't have to log in to each one.
+
+### Fixed
+
+- The zeppelin platform sign now only comes up within 22 yards of the dock, so it stays away on the hills and at the foot of the tower. Boats are the same as before.

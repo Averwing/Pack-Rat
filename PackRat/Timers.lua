@@ -214,7 +214,9 @@ end
 -- Stand still on a platform and a sign says where this one goes. The closest platform wins,
 -- so the two of a tower don't get mixed up. The game doesn't say how high up you are, so it
 -- waits until you've stopped: climbing a tower doesn't bring it up.
-local ON, STILL, LASTS = 45, 1.5, 10 -- yards, seconds, seconds
+-- A zeppelin dock is up a tower, so it has to be closer: from 45 yards the hills and the
+-- foot of the tower would bring it up.
+local ON, ZEPPELIN, STILL, LASTS = 45, 22, 1.5, 10 -- yards, yards, seconds, seconds
 local sign
 local stood, at, here, up -- since when you've stood, where, which dock, since when the sign's up
 local function moving()
@@ -235,8 +237,13 @@ function Timers.Sign()
     if showing() and not aboard and not (ns.Towers and ns.Towers.Riding())
         and not (ns.Flights and ns.Flights.Flying()) and GetTime() - stood >= STILL then
         if here == nil then -- you haven't moved since, so once is enough
-            local first = near(ON)[1]
-            here = first and first.to and first or false
+            here = false
+            for _, found in ipairs(near(ON)) do
+                if found.far <= (found.kind == "zeppelin" and ZEPPELIN or ON) then
+                    here = found.to and found or false
+                    break
+                end
+            end
         end
         dock = here
     end
