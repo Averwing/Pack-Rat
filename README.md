@@ -68,4 +68,4 @@ Everything else works without them.
 2. Copy the `PackRat` folder into `World of Warcraft\_forever_\Interface\AddOns`.
 3. Start the game.
 
-Version 1.2.10. See CHANGELOG.md for what changed.
+Version 1.3.0. See CHANGELOG.md for what changed.

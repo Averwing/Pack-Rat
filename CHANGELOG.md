@@ -1,6 +1,8 @@
 # Pack Rat - Changelog
 
-## Pack Rat v1.2.10
+## Pack Rat v1.3.0
+
+Version 1.2.10 has been renumbered to 1.3.0. Nothing else changed.
 
 ### New
 
