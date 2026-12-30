@@ -238,6 +238,7 @@ ns.On("PLAYER_LOGIN", function() C_Timer.After(8, function() ready, skills = tru
 -- What your recipes really use, read when you open a profession window: for each
 -- material how many of the recipes you know take it; below zero when all of them are gray.
 local parts = {} -- recipe -> its materials, which never change
+local made = {} -- recipe -> { what it makes, how many of each material }, the same
 local GRAY = 3
 local function readRecipes()
     local T, char = C_TradeSkillUI, ns.Storage.Char()
@@ -249,6 +250,7 @@ local function readRecipes()
     if not line or not TRADE[line] then return end
     local ids = T.GetAllRecipeIDs and T.GetAllRecipeIDs() or T.GetFilteredRecipeIDs and T.GetFilteredRecipeIDs() or {}
     local good, gray, known, names = {}, {}, 0, {}
+    local book = {}
     for _, id in ipairs(ids) do
         ns.Breathe()
         local info = T.GetRecipeInfo(id)
@@ -257,17 +259,29 @@ local function readRecipes()
             if info.name then names[info.name] = true end
             if not parts[id] then
                 local fine, recipe = pcall(T.GetRecipeSchematic, id, false)
-                local list = {}
+                local list, need = {}, {}
                 for _, slot in ipairs(fine and recipe and recipe.reagentSlotSchematics or {}) do
-                    for _, reagent in ipairs(slot.reagents or {}) do if reagent.itemID then list[#list + 1] = reagent.itemID end end
+                    for _, reagent in ipairs(slot.reagents or {}) do
+                        if reagent.itemID then list[#list + 1] = reagent.itemID need[reagent.itemID] = slot.quantityRequired or 1 end
+                    end
                 end
-                if #list > 0 then parts[id] = list end
+                if #list > 0 then parts[id] = list made[id] = { recipe.outputItemID, need } end
             end
             local into = info.relativeDifficulty == GRAY and gray or good
             for _, item in ipairs(parts[id] or {}) do into[item] = (into[item] or 0) + 1 end
+            local m = made[id]
+            if m then book[#book + 1] = { name = info.name, out = m[1], need = m[2], diff = info.relativeDifficulty } end
         end
     end
     if known == 0 then return end
+    char.books = char.books or {}
+    local sig = {}
+    for _, r in ipairs(book) do sig[#sig + 1] = (r.name or "") .. ":" .. tostring(r.diff) end
+    sig = table.concat(sig, ",")
+    char.bookSig = char.bookSig or {}
+    local fresh = char.bookSig[line] ~= sig
+    char.books[line], char.bookSig[line] = book, sig
+    if fresh then ns.Fire("PACKRAT_STORAGE") end
     char.learned = char.learned or {}
     char.learned[line] = names -- so that your other characters don't keep these for this one
     for item, n in pairs(gray) do good[item] = good[item] and good[item] + n or -n end
@@ -406,6 +420,180 @@ function Recipes.Others(id)
     return names[1] and table.concat(names, ", ") or nil, past, early
 end
 
+-- Stone a blacksmith turns into his own weapon stone: { raw stone, skill, level, damage, sharp, blunt }.
+local STONES = {
+    { 2835, 1, 1, 2, "Rough Sharpening Stone", "Rough Weightstone" },
+    { 2836, 65, 5, 3, "Coarse Sharpening Stone", "Coarse Weightstone" },
+    { 2838, 125, 15, 4, "Heavy Sharpening Stone", "Heavy Weightstone" },
+    { 7912, 200, 25, 6, "Solid Sharpening Stone", "Solid Weightstone" },
+    { 12365, 250, 35, 8, "Dense Sharpening Stone", "Dense Weightstone" },
+}
+local SHARP, BLUNT = { [0] = true, [1] = true, [6] = true, [7] = true, [8] = true, [15] = true }, { [4] = true, [5] = true, [10] = true, [13] = true }
+-- Which of the two fits what you hold.
+local function held()
+    local sharp, blunt
+    for _, slot in ipairs({ 16, 17 }) do
+        local id = GetInventoryItemID and GetInventoryItemID("player", slot)
+        if id then
+            local _, _, _, _, _, class, sub = C_Item.GetItemInfoInstant(id)
+            if class == 2 then sharp, blunt = sharp or SHARP[sub], blunt or BLUNT[sub] end
+        end
+    end
+    return sharp, blunt
+end
+-- The best weapon stone you can make and use, when this is the stone for it; else nil.
+function Recipes.Stone(id)
+    local have = ns.Get("keepMine") and skill(BLACKSMITH)
+    if not have then return nil end
+    local level, best = UnitLevel("player") or 1, nil
+    for _, stone in ipairs(STONES) do
+        if have >= stone[2] and level >= stone[3] then best = stone end
+    end
+    return best and best[1] == id and best or nil
+end
+function Recipes.StoneRows(id)
+    local stone = Recipes.Stone(id)
+    if not stone then return nil end
+    local sharp, blunt = held()
+    local name = sharp and not blunt and stone[5] or blunt and not sharp and stone[6] or stone[5]
+    local rows = { { "Keep, make your own", name, "keep" } }
+    if not sharp and not blunt then rows[#rows + 1] = { "For a mace or staff", stone[6] }
+    elseif sharp and blunt then rows[#rows + 1] = { "For your blunt weapon", stone[6] } end
+    rows[#rows + 1] = { "What it does", ("+%d weapon damage for 30 minutes"):format(stone[4]) }
+    local top = stone == STONES[#STONES]
+    if (UnitLevel("player") or 1) < 60 then rows[#rows + 1] = { "Leveling", "worth using on quests and dungeons" } end
+    if top then
+        rows[#rows + 1] = { "Raids", "good and cheap to use" }
+        rows[#rows + 1] = { "Better for raids", "Elemental Sharpening Stone, +2% crit" }
+        rows[#rows + 1] = { " ", "needs Blacksmithing 300 and its plan from Molten Core" }
+    else rows[#rows + 1] = { "Raids", "too weak, a higher stone comes later" } end
+    return rows
+end
+
+---------------------------------------------------------------- what your own recipes make of a material
+local FIRST_AID_LINE, EXPLOSIVE = 129, 2
+local ELIXIR, FLASK, POTION, FOOD, BANDAGE = 2, 3, 1, 5, 7
+local RAID_LEVEL, MADE_SHOWN = 35, 2
+-- What the thing made says it does, in one short line; second: whether it feeds you well.
+local function effect(out)
+    local data = C_TooltipInfo and C_TooltipInfo.GetHyperlink and C_TooltipInfo.GetHyperlink("item:" .. out)
+    local start = ITEM_SPELL_TRIGGER_ONUSE or "Use:"
+    for _, line in ipairs(data and data.lines or {}) do
+        local text = line.leftText
+        if text and not ns.Hidden(text) and text:sub(1, #start) == start then
+            local gain = text:match("[Ww]ell [Ff]ed and gain (.-)%.")
+            if gain then return "well fed: " .. gain, true end
+            text = text:sub(#start + 1):gsub("^%s+", ""):gsub("%.%s.*$", ""):gsub("%.$", "")
+            if #text > 52 then text = text:sub(1, 52):gsub("%s+%S*$", "") .. "..." end
+            return text, false
+        end
+    end
+end
+local function about(recipe)
+    local out = recipe.out
+    if not out then return { does = "an enchant or a change to gear" } end
+    local item = Items.Info(out)
+    local does, fed = effect(out)
+    local class, sub, level = item.class, item.subclass, item.reqLevel or 0
+    local raid = false
+    if class == 0 then
+        raid = (sub == ELIXIR or sub == FLASK or sub == POTION) and level >= RAID_LEVEL or sub == FOOD and fed and level >= RAID_LEVEL
+        for _, stone in ipairs(STONES) do
+            if level >= RAID_LEVEL and (recipe.name == stone[5] or recipe.name == stone[6]) then raid = true end
+        end
+    elseif class == 7 and sub == EXPLOSIVE then raid = level >= RAID_LEVEL or (item.level or 0) >= 45
+    elseif not does and (class == 2 or class == 4) then does = level > 0 and "gear for level " .. level or "gear"
+    elseif not does and class == 1 then does = "a bag" end
+    return { does = does or "", raid = raid and true or false }
+end
+-- Your recipes that take this material, the ones worth most to you first.
+local known = {}
+for _, event in ipairs({ "SKILL_LINES_CHANGED", "PACKRAT_STORAGE", "PACKRAT_SETTING", "PLAYER_LEVEL_UP", "GET_ITEM_INFO_RECEIVED" }) do ns.On(event, function() known = {} end) end
+local function recipesFor(id)
+    if known[id] then return known[id] end
+    local char, list = ns.Storage.Char(), {}
+    if not char or not ns.Get("keepMine") then return list end
+    known[id] = list
+    for line, book in pairs(char.books or {}) do
+        local have = skill(line)
+        for _, recipe in ipairs(have and book or {}) do
+            if recipe.need[id] and recipe.out ~= id then
+                local what = about(recipe)
+                what.recipe, what.line = recipe, line
+                list[#list + 1] = what
+            end
+        end
+    end
+    table.sort(list, function(a, b)
+        if (a.raid or false) ~= (b.raid or false) then return a.raid or false end
+        local x, y = a.recipe.diff or 3, b.recipe.diff or 3
+        if x ~= y then return x < y end
+        return (a.recipe.name or "") < (b.recipe.name or "")
+    end)
+    return list
+end
+-- Raid things you can't make yet, but soon: { profession, from skill, what it becomes }.
+local SOON = { [7067] = { BLACKSMITH, 250, "Elemental Sharpening Stone" } }
+local function soon(id)
+    local want = SOON[id]
+    local have = want and ns.Get("keepMine") and skill(want[1])
+    return have and have >= want[2] and want or nil
+end
+-- A material to hold on to for a raid: the name of what it makes, else nil.
+function Recipes.ForRaid(id)
+    local first = recipesFor(id)[1]
+    if first and first.raid then return first.recipe.name end
+    local want = soon(id)
+    return want and want[3] or nil
+end
+local WORTH = { [0] = "gives skill-ups", [1] = "often gives skill-ups", [2] = "rarely gives skill-ups", [3] = "no more skill-ups" }
+function Recipes.MakesRows(id)
+    local rows, list, stone = {}, {}, Recipes.Stone(id)
+    for _, what in ipairs(recipesFor(id)) do -- the weapon stone is told about already
+        if not stone or what.recipe.name ~= stone[5] and what.recipe.name ~= stone[6] then list[#list + 1] = what end
+    end
+    for i = 1, math.min(#list, MADE_SHOWN) do
+        local what = list[i]
+        local need = what.recipe.need[id]
+        rows[#rows + 1] = { ("Makes %s%s"):format(what.recipe.name or "something", need > 1 and " (" .. need .. " each)" or ""), what.does }
+        local skills = WORTH[what.recipe.diff or 3] or ""
+        rows[#rows + 1] = { "   ", what.raid and skills .. ", good for raids" or skills }
+    end
+    if #list > MADE_SHOWN then rows[#rows + 1] = { "   ", ("and %d more of your recipes"):format(#list - MADE_SHOWN) } end
+    local want = soon(id)
+    if want and not (list[1] and list[1].recipe.name == want[3]) then
+        rows[#rows + 1] = { "For raids", "goes into " .. want[3] .. " at 300" }
+    end
+    -- A profession of yours works with it, but has not been looked at yet.
+    if not recipesFor(id)[1] then
+        local char = ns.Storage.Char()
+        for _, line in ipairs(ns.Get("keepMine") and linesFor(id) or {}) do
+            local have, name = skill(line)
+            if have and line ~= MINER and char and not (char.books and char.books[line]) then
+                rows[#rows + 1] = { "What it makes", ("open your %s window once"):format(name or TRADE[line]) }
+                break
+            end
+        end
+    end
+    return rows
+end
+
+-- What a cooking material turns into: { dish, how many it takes, skill to make, no skill-ups from, what it gives }.
+local DISHES = { [12205] = { "Spider Sausage", 2, 200, 280, "+15 Stamina for 15 min, +5% XP from kills" } }
+function Recipes.DishRows(id, rows)
+    local dish, have = DISHES[id], skill(COOK)
+    local char = ns.Storage.Char()
+    if not dish or not have or char and char.books and char.books[COOK] then return rows end
+    local function add(left, right) rows[#rows + 1] = { left, right } end
+    add("Cooks into", ("%s (%d for one)"):format(dish[1], dish[2]))
+    add("What it does", dish[5])
+    if have < dish[3] then add("Cooking skill", ("you can make it at %d"):format(dish[3]))
+    else add("Cooking skill", have < dish[4] and ("still gives skill-ups until %d"):format(dish[4]) or "no more skill-ups for you") end
+    add("Leveling", (UnitLevel("player") or 1) < 60 and "good, for the 5% XP" or "you're 60, the XP is no use")
+    add("Raids", "a small buff, use stronger food if you have it")
+    return rows
+end
+
 -- The advice for a material someone of yours can use, as rows; nil when nobody can.
 local MAX_USERS = 5
 function Recipes.UseRows(id)
@@ -427,7 +615,7 @@ function Recipes.UseRows(id)
         end
         if #list > MAX_USERS then rows[#rows + 1] = { " ", ("and %d more"):format(#list - MAX_USERS) } end
     end
-    return rows
+    return first.me and first.line == COOK and Recipes.DishRows(id, rows) or rows
 end
 
 ---------------------------------------------------------------- enchanting: what gear turns into

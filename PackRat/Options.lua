@@ -54,7 +54,7 @@ local PAGES = {
         { "learnHint", "LEARN on recipes for your professions" },
         { "hearthTimer", "Hearthstone timer, in bags and on your action bar" },
         { "questWord", "QUEST on items for quests in your log, a check when it's done" },
-        { "keepWord", "Check mark on quest items and odd things to keep" },
+        { "keepWord", "Check mark on everything to keep" },
         { "repeatHue", "Light blue frame: for a repeatable quest" },
         { "storedHue", "... also on reagents in the bank and reagent bag" },
         { "repHint", "REP tag: hand in for reputation" },

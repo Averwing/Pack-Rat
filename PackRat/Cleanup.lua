@@ -77,6 +77,8 @@ local function forUse(id)
     local item = Items.Info(id)
     local class, sub = item.class, item.subclass
     if Items.IsKey(id) or ns.Quests.Guarded(id) then return true end
+    if ns.Recipes.Stone(id) then return true end -- your own weapon stones
+    if ns.Recipes.ForRaid(id) then return true end
     if item.quality == 0 or outgrown(id) or ns.Quests.IsCrate(id) or ns.Quests.OtherClass(id) then return false end
     if ns.Get("keepSpellReagents") and class == MISC and sub == MISC_REAGENT then return true end
     return ns.Get("keepConsumables")
@@ -516,7 +518,11 @@ local function advise(id)
         local brings, vendor, age = ns.Prices.WorthAuction(info)
         return brings and auctionRows(rows, "Or auction it", info, brings, vendor, age) or rows
     end
+    local stones = ns.Recipes.StoneRows(id)
+    if stones then return stones end
     local crafts = ns.Recipes.UseRows(id)
+    local raid = not crafts and ns.Recipes.ForRaid(id)
+    if raid then return { { "Keep for raids", "makes " .. raid, "keep" } } end
     if crafts then
         local brings, vendor, age = ns.Prices.WorthAuction(info)
         local more, enough, total = ns.Recipes.Surplus(id), ns.Recipes.Enough(id)
@@ -869,6 +875,11 @@ function Cleanup.Advice(id)
             end
         end
     end
+    -- What your own recipes make of it.
+    local kind = rows and Items.Info(id).class
+    if kind == TRADE_GOODS or kind == REAGENT or kind == GEMS then
+        for _, row in ipairs(ns.Recipes.MakesRows(id)) do rows[#rows + 1] = row end
+    end
     local size, least = smallBag(id)
     if rows and size then rows[#rows + 1] = { "Too small for you", ("%d slots, your smallest bag has %d"):format(size, least) } end
     if rows and left then rows[#rows + 1] = { "It is gone in", left, "hint" } end
@@ -930,8 +941,6 @@ end
 -- Does the check mark for "keep" belong on it? Only on quest items, books and
 -- oddities: gear, materials and food have marks of their own, unless the game
 -- itself calls the item in that slot a quest item.
-local NO_WORD = { [0] = true, [1] = true, [WEAPON] = true, [3] = true, [ARMOR] = true, [REAGENT] = true, [6] = true,
-    [TRADE_GOODS] = true, [11] = true, [13] = true }
 local OTHER = 8 -- "consumable, other" holds quest items too
 local words = {}
 for _, event in ipairs({ "PACKRAT_QUESTS", "PACKRAT_STORAGE", "PACKRAT_SETTING", "PACKRAT_KEEP", "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED",
@@ -941,10 +950,15 @@ function Cleanup.KeepWord(id, bag, slot)
     local info = bag and C_Container.GetContainerItemQuestInfo and C_Container.GetContainerItemQuestInfo(bag, slot)
     if info and (info.isQuestItem or info.questID) and not ns.db.hiddenItems[id] then return ns.Quests.Verdict(id) ~= "finished" end
     if words[id] == nil then
-        local class = Items.Info(id).class
-        local rows = (not NO_WORD[class or 0] or class == CONSUMABLE and Items.Info(id).subclass == OTHER) and not Items.IsKey(id) and Cleanup.Advice(id)
-        local says = rows and rows[1] and rows[1][1] or ""
-        words[id] = says == "Use it up" and "use" or rows and not rows.basic and says:find("^Keep") and "keep" or false
+        local item = Items.Info(id)
+        local rows = not Items.IsKey(id) and Cleanup.Advice(id)
+        if rows and rows[1] and rows[1][1] == "Use it up" then words[id] = "use"
+        -- Everything to hold on to: your keep list, keys, tools, the Hearthstone,
+        -- food and potions, and whatever the advice says to keep. Never junk.
+        elseif item.name and item.quality ~= 0 and not useless(id) and (Items.IsKept(id) or Items.IsKey(id) or id == HEARTHSTONE
+            or TOOLS[id] or item.class == PROFESSION or item.class == WEAPON and item.subclass == FISHING_POLE
+            or forUse(id) or rows and rows[1] and (rows[1][3] == "keep" or not rows.basic and rows[1][1]:find("^Keep"))) then words[id] = "keep"
+        elseif item.name then words[id] = false end
     end
     return words[id] == "keep"
 end
