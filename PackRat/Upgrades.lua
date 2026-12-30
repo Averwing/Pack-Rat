@@ -215,7 +215,7 @@ for id in pairs({ [3577] = 1, [6037] = 1, [2842] = 1, [2775] = 1, [2776] = 1, [7
 local METALS = { [3577] = true, [6037] = true, [2842] = true, [2775] = true, [2776] = true, [7911] = true, [11370] = true, [11371] = true, [12360] = true, [12655] = true }
 
 -- What each character can do, kept for the others: { [skill line] = skill }.
-local KEEP_LINES = { BLACKSMITH, LEATHER, ALCHEMY, COOK, MINER, TAILOR, ENGINEER, ENCHANT, JEWEL, FIRST_AID }
+local KEEP_LINES = { BLACKSMITH, LEATHER, ALCHEMY, COOK, MINER, TAILOR, ENGINEER, ENCHANT, JEWEL, FIRST_AID, 182, 356, 393 } -- and herbalism, fishing, skinning
 local ready = false -- the game knows the skills a moment after logging in
 local function saveSkills()
     local char = ready and ns.Storage.Char()

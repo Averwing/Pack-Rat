@@ -140,6 +140,7 @@ function send()
         when(function() search(function() C_AuctionHouse.SearchForItemKeys(some, {}) end) end)
         return
     end
+    if scan.only then save() finish("done") return end -- a few things, not a full look
     if scan.asked then
         save().time = time()
         fresh()
@@ -230,6 +231,7 @@ local function watch()
     end
 end
 local function ownScan(tell)
+    if scan and scan.only then cut("stopped") end
     if scan then return end
     if check or not C_AuctionHouse.IsThrottledMessageSystemReady() then tell("busy") return end
     watch()
@@ -330,6 +332,7 @@ ns.On("AUCTION_HOUSE_CLOSED", function() if check then local tell = check.tell c
 function Prices.CanCheck() return C_AuctionHouse ~= nil and not hasAuctionator() end
 function Prices.Undercuts(tell)
     if check or not Prices.CanCheck() then return end
+    if scan and scan.only then cut("stopped") end
     if scan or not C_AuctionHouse.IsThrottledMessageSystemReady() then tell("busy") return end
     check = { tell = tell, under = {}, asked = 0, skipped = 0 }
     tell("start")
@@ -369,6 +372,34 @@ function Prices.Scan(tell)
         if not pcall(theirScan, tell) then tell("busy") end
     elseif C_AuctionHouse then ownScan(tell) end
 end
+-- Just these items, by number, and nothing else: done(word) when the answers are in.
+-- False when that can't be asked right now.
+local live = {} -- id -> the cheapest seen just now, while the auction house is open
+function Prices.Check(ids, done)
+    if scan or check or not Prices.CanCheck() or not C_AuctionHouse.SearchForItemKeys or not C_AuctionHouse.IsThrottledMessageSystemReady() then return false end
+    watch()
+    local lots = {}
+    for i, id in ipairs(ids) do
+        local lot = math.ceil(i / AT_ONCE)
+        lots[lot] = lots[lot] or {}
+        table.insert(lots[lot], C_AuctionHouse.MakeItemKey(id))
+    end
+    local mine
+    mine = { only = true, found = {}, n = 0, turn = 0, mine = lots, asked = true, tell = function(word)
+        for key, price in pairs(mine.found) do live[key] = price end
+        done(word)
+    end }
+    scan = mine
+    hush(true)
+    send()
+    return true
+end
+-- What it costs to buy one: the price just seen, else the one on record.
+function Prices.Buying(id)
+    return live[id] or Prices.HasAuctions() and Prices.AuctionID(id) or nil
+end
+ns.On("AUCTION_HOUSE_CLOSED", function() live = {} end)
+
 -- When the prices were last brought up to date, or nil.
 function Prices.Scanned()
     if hasAuctionator() then

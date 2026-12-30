@@ -304,7 +304,7 @@ ns.On("CHAT_MSG_ADDON", function(prefix, text, channel, sender)
 end)
 
 function Learned.Forget()
-    if ns.db then ns.db.finds = {} end
+    if ns.db then ns.db.finds, ns.db.tries, ns.db.theirTries = {}, nil, nil end
     fresh, round, heardAt, heardNew = {}, {}, {}, {}
 end
 
@@ -369,4 +369,152 @@ end)
 ns.On("CHAT_MSG_ADDON", function(prefix, text)
     if ns.Hidden(prefix) or ns.Hidden(text) or prefix ~= VERSION then return end
     Learned.HeardVersion(text)
+end)
+
+---------------------------------------------------------------- how often things drop
+-- Counted from your own looting, for what your quests ask for, and added to what other Pack
+-- Rats have counted. Each install has a number of its own for this, never a name.
+local RATE, ENOUGH, SENDERS, ITEMS = "PackRatDrop", 20, 100, 500
+local looked, wanted, wantedAt = {}, nil, nil
+
+local function wants()
+    if wanted and GetTime() - wantedAt < 30 then return wanted end
+    local found, db = ns.Quests.Shopping and ns.Quests.Shopping(), database()
+    if not found or not db then return {} end
+    wanted, wantedAt = {}, GetTime()
+    for key, rows in pairs(found) do
+        for _, row in ipairs(rows) do
+            local quest = select(6, C_Item.GetItemInfoInstant(row.id)) == 12
+            local bags, bank = ns.Storage.Mine(row.id)
+            -- A quest item only drops while you are on the quest and still short of it.
+            if not quest or key == "mine" and (row.unsure or bags + bank < row.need) then
+                local from = {}
+                for _, npc in ipairs(db.Item.npcDrops(row.id) or {}) do from[npc] = true end
+                wanted[row.id] = from
+            end
+        end
+    end
+    return wanted
+end
+
+-- One look into the loot window: every creature in it is counted once.
+function Learned.Counted()
+    if not ns.db or not ns.Get("itemLearn") or not GetNumLootItems or not GetLootSourceInfo then return end
+    local inside = {} -- corpse -> { item = true }
+    for slot = 1, GetNumLootItems() do
+        local item = idOf(GetLootSlotLink(slot))
+        local sources = { GetLootSourceInfo(slot) }
+        for i = 1, #sources, 2 do
+            local guid = sources[i]
+            if not ns.Hidden(guid) and type(guid) == "string" and guid:match("^Creature%-") and not looked[guid] then
+                inside[guid] = inside[guid] or {}
+                if item then inside[guid][item] = true end
+            end
+        end
+    end
+    if not next(inside) then return end
+    local list = wants()
+    local changed = false
+    for guid, items in pairs(inside) do
+        looked[guid] = true
+        local npc = tonumber((select(6, strsplit("-", guid))))
+        for item, from in pairs(list) do
+            if npc and from[npc] then
+                ns.db.tries = ns.db.tries or {}
+                local t = ns.db.tries[item] or { 0, 0 }
+                t[1], t[2] = t[1] + 1, t[2] + (items[item] and 1 or 0)
+                ns.db.tries[item], changed = t, true
+            end
+        end
+    end
+    if changed then ns.Fire("PACKRAT_LEARNED") end
+end
+ns.On("LOOT_OPENED", function() Learned.Counted() end)
+
+-- Percent and the number of loots behind it; percent is nil until there are enough.
+function Learned.Rate(id)
+    if not ns.db then return nil, 0 end
+    local own = ns.db.tries and ns.db.tries[id]
+    local tries, hits = own and own[1] or 0, own and own[2] or 0
+    for _, t in pairs(ns.db.theirTries and ns.db.theirTries[id] or {}) do tries, hits = tries + t[1], hits + t[2] end
+    if tries < ENOUGH then return nil, tries end
+    return math.floor(hits * 100 / tries + 0.5), tries
+end
+
+local turns, going = 0, {}
+local function me()
+    ns.db.rateId = ns.db.rateId or math.random(100000, 999999999)
+    return ns.db.rateId
+end
+function Learned.RateMessage()
+    if not ns.db or not ns.db.tries then return nil end
+    if #going == 0 then for id in pairs(ns.db.tries) do going[#going + 1] = id end end
+    local parts, size = {}, 14
+    while #going > 0 do
+        local id = going[#going]
+        local t = ns.db.tries[id]
+        local one = t and ("%d,%d,%d"):format(id, t[1], t[2])
+        if one and size + #one + 1 > 250 then break end
+        if one then parts[#parts + 1], size = one, size + #one + 1 end
+        going[#going] = nil
+    end
+    return #parts > 0 and ("1;%d;"):format(me()) .. table.concat(parts, ";") or nil
+end
+
+-- Their totals replace what they said before, so nothing is counted twice.
+function Learned.HeardRate(text)
+    if not ns.db or #tostring(text) > 255 then return 0 end
+    local who, rest = tostring(text):match("^1;(%d+);(.+)$")
+    who = tonumber(who)
+    if not who or who == me() then return 0 end
+    local all, taken = ns.db.theirTries or {}, 0
+    ns.db.theirTries = all
+    for one in rest:gmatch("[^;]+") do
+        local id, tries, hits = one:match("^(%d+),(%d+),(%d+)$")
+        id, tries, hits = tonumber(id), tonumber(tries), tonumber(hits)
+        if id and id < 10000000 and tries <= 100000 and hits <= tries and C_Item.GetItemInfoInstant(id) then
+            local known = all[id]
+            if not known then
+                local n = 0
+                for _ in pairs(all) do n = n + 1 end
+                if n < ITEMS then known = {} all[id] = known end
+            end
+            if known then
+                local n = 0
+                for _ in pairs(known) do n = n + 1 end
+                if known[who] or n < SENDERS then known[who], taken = { tries, hits }, taken + 1 end
+            end
+        end
+    end
+    if taken > 0 then ns.Fire("PACKRAT_LEARNED") end
+    return taken
+end
+
+local passed, timer = 0, CreateFrame("Frame")
+timer:SetScript("OnUpdate", function(_, elapsed)
+    passed = passed + (elapsed or 0)
+    if passed < 47 then return end
+    passed = 0
+    if not ns.db or not ns.Get("itemShare") or not ns.Get("itemLearn") or InCombatLockdown() or (IsInInstance and IsInInstance())
+        or not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
+    ns.Safe(function()
+        local channels = {}
+        if IsInGuild and IsInGuild() then channels[#channels + 1] = "GUILD" end
+        if IsInGroup and IsInGroup() then channels[#channels + 1] = IsInRaid and IsInRaid() and "RAID" or "PARTY" end
+        channels[#channels + 1] = "YELL"
+        local text = Learned.RateMessage()
+        if not text then return end
+        turns = turns % #channels + 1
+        pcall(C_ChatInfo.SendAddonMessage, RATE, text, channels[turns])
+    end)
+end)
+
+ns.On("PLAYER_LOGIN", function()
+    if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(RATE) end
+end)
+
+ns.On("CHAT_MSG_ADDON", function(prefix, text, channel)
+    if ns.Hidden(prefix) or ns.Hidden(text) or prefix ~= RATE then return end
+    if not (ns.Get("itemShare") and ns.Get("itemLearn")) then return end
+    if channel == "GUILD" or channel == "PARTY" or channel == "RAID" or channel == "YELL" then Learned.HeardRate(text) end
 end)

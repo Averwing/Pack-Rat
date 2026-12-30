@@ -222,6 +222,30 @@ local function auctionRows(rows, lead, info, brings, vendor, age, brief)
     return rows
 end
 
+-- "Keep" is only half an answer: where it should go if you don't want it.
+local function unwanted(rows, id, info)
+    if not rows or not info or Items.IsKept(id) then return rows end
+    local count = math.max(info.stackCount or 1, (ns.Storage.Mine(id)))
+    local item = Items.Info(id)
+    local pays = (item.price or 0) * count
+    local lead, at, add = "If you don't want it", 2, {}
+    local tradable = ns.Get("auctionHint") and not info.isBound and (info.quality or 0) > 0 and item.bind ~= 1 and item.bind ~= 4
+    local each = tradable and ns.Prices.Auction(info.hyperlink)
+    local brings = each and ns.Prices.AfterCut(each * count)
+    if brings and ns.Prices.BeatsVendor(brings - pays, pays) then
+        add = { { lead, "auction it, about " .. Items.ShortMoney(brings), "auction" } }
+        if pays > 0 then add[2] = { "A vendor pays", Items.ShortMoney(pays) } end
+    elseif tradable and not each and ns.Prices.HasAuctions() and ns.Prices.Sellable(id) then
+        add = { { lead, "check the auction house first", "hint" },
+            { "To get its price", ns.Prices.HasAuctionator() and "run an Auctionator scan there" or "open it and Stash checks prices" } }
+        if pays > 0 then add[3] = { "A vendor pays", Items.ShortMoney(pays) } end
+    elseif pays > 0 then
+        add = { { lead, "vendor it for " .. Items.ShortMoney(pays), "go" } }
+    end
+    for i, row in ipairs(add) do table.insert(rows, at + i - 1, row) end
+    return rows
+end
+
 -- Every stack that may go: leftovers of finished quests, then the cheapest;
 -- what is worth auctioning comes last. Kept until something changes.
 local ranked, marks, places, auctions
@@ -519,10 +543,10 @@ local function advise(id)
         return brings and auctionRows(rows, "Or auction it", info, brings, vendor, age) or rows
     end
     local stones = ns.Recipes.StoneRows(id)
-    if stones then return stones end
+    if stones then return stones[1][3] == "keep" and unwanted(stones, id, info) or stones end
     local crafts = ns.Recipes.UseRows(id)
     local raid = not crafts and ns.Recipes.ForRaid(id)
-    if raid then return { { "Keep for raids", "makes " .. raid, "keep" } } end
+    if raid then return unwanted({ { "Keep for raids", "makes " .. raid, "keep" } }, id, info) end
     if crafts then
         local brings, vendor, age = ns.Prices.WorthAuction(info)
         local more, enough, total = ns.Recipes.Surplus(id), ns.Recipes.Enough(id)
@@ -535,9 +559,10 @@ local function advise(id)
         return brings and auctionRows(crafts, "Or auction it", info, brings, vendor, age) or crafts
     end
     local fits, stat, spec = ns.Buffs.Of(id)
-    if fits == "good" then return { { "Keep", ("%s helps your %s"):format(stat, spec), "keep" } } end
-    if fits == "some" then return { { "Keep if you like", ("%s is a small help for %s"):format(stat, spec), "keep" } } end
-    if fits == "other" then return { { "Keep for your other spec", ("%s helps %s"):format(stat, spec), "keep" } } end
+    local keep = fits == "good" and { "Keep", ("%s helps your %s"):format(stat, spec), "keep" }
+        or fits == "some" and { "Keep if you like", ("%s is a small help for %s"):format(stat, spec), "keep" }
+        or fits == "other" and { "Keep for your other spec", ("%s helps %s"):format(stat, spec), "keep" }
+    if keep then return unwanted({ keep }, id, info) end
     if fits == "none" then
         local why = { "Why", ("%s does little for %s"):format(stat, spec) }
         local count = math.max(info.stackCount or 1, (ns.Storage.Mine(id)))
@@ -548,7 +573,11 @@ local function advise(id)
             return rows
         end
         if vendorPays(id) > 0 then
-            return { { "Sell it to a vendor" .. (count > 1 and " (" .. count .. ")" or ""), "for " .. Items.ShortMoney(vendorPays(id, count)), "go" }, why }
+            local rows = { { "Sell it to a vendor" .. (count > 1 and " (" .. count .. ")" or ""), "for " .. Items.ShortMoney(vendorPays(id, count)), "go" }, why }
+            if not info.isBound and (info.quality or 0) > 0 and ns.Get("auctionHint") and ns.Prices.HasAuctions() and ns.Prices.Sellable(id) and not ns.Prices.Auction(info.hyperlink) then
+                rows[3] = { "Or auction it", "no price yet, check the auction house" }
+            end
+            return rows
         end
         return { { "Get rid of it", why[2], "go" } }
     end

@@ -1651,3 +1651,61 @@ ns.Command("quests", "list every quest that uses an item: /packrat quests [link 
         print(("  %d %s (%s) - %s"):format(quest, sided(quest, get(quest, "name") or titles[quest] or "?"), place(quest) or "zone unknown", why))
     end
 end)
+
+---------------------------------------------------------------- what to buy
+-- QuestieDB files profession quests under these sorts; the numbers are skill lines.
+local SORTS = { [-24] = 182, [-101] = 356, [-121] = 164, [-181] = 171, [-182] = 165, [-201] = 202, [-264] = 197, [-304] = 185, [-324] = 129 }
+local craft = {} -- quest -> { line, skill needed }, or false
+local function profession(id)
+    if craft[id] == nil then
+        local need = get(id, "requiredSkill")
+        local line = need and need[1] or SORTS[get(id, "zoneOrSort") or 0]
+        craft[id] = line and line > 0 and { line, need and need[2] or 0 } or false
+    end
+    return craft[id]
+end
+
+-- Items you can buy that a quest still wants: for the quests in your log, and for quests of
+-- your professions that you have not picked up. { mine, later }, each a list of
+-- { id, need, quests = { names }, trade, skill }, or nil while quests are still being read.
+function Quests.Shopping()
+    if not Quests.ready then return nil end
+    local out, rows = { mine = {}, later = {} }, {}
+    local function add(list, itemID, quest, amount, trade, skill)
+        local key = (list == out.mine and "m" or "l") .. itemID
+        local row = rows[key]
+        if not row then
+            row = { id = itemID, need = 0, quests = {}, trade = trade, skill = skill }
+            rows[key] = row
+            list[#list + 1] = row
+        end
+        local name = get(quest, "name") or "?"
+        -- The same quest can be listed twice, once per branch or side.
+        for _, have in ipairs(row.quests) do if have == name then return end end
+        row.need = row.need + (amount or 1)
+        row.unsure = row.unsure or not amount or nil
+        row.quests[#row.quests + 1] = name
+    end
+    local level = UnitLevel("player") or 1
+    for itemID, entries in pairs(index) do
+        ns.Breathe()
+        for _, entry in ipairs(entries) do
+            local id = entry.quest
+            if entry.use == "objective" and not ns.db.hiddenItems[itemID] and not ns.db.hiddenQuests[id] then
+                local amount = needed(id, itemID)
+                if C_QuestLog.IsOnQuest(id) then
+                    if not C_QuestLog.IsComplete(id) then add(out.mine, itemID, id, amount) end
+                else
+                    local job = profession(id)
+                    local have, trade = nil, nil
+                    if job then have, trade = ns.Recipes.Skill(job[1]) end
+                    if have and not C_QuestLog.IsQuestFlaggedCompleted(id) and eligible(id) and not clutter(id) and not repeatable(id)
+                        and not strangeOrder(id) and (get(id, "requiredLevel") or 0) <= level + 5 then
+                        add(out.later, itemID, id, amount, trade, job[2])
+                    end
+                end
+            end
+        end
+    end
+    return out
+end

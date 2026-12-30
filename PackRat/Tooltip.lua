@@ -7,26 +7,30 @@ local MAX_QUESTS = 4
 local headed
 local ICON = "|TInterface\\AddOns\\PackRat\\Textures\\Icon:14:14|t "
 
--- A tinted panel behind Pack Rat's lines, so they stand apart from the game's own.
+-- A dark box with a thin frame behind Pack Rat's lines, so they stand apart and read clearly.
 local function panel(tip)
     if tip.PackRatPanel then return tip.PackRatPanel end
     local bg = tip:CreateTexture(nil, "ARTWORK", nil, -8)
-    bg:SetColorTexture(0.30, 0.19, 0.04, 0.55)
-    local edge = tip:CreateTexture(nil, "ARTWORK", nil, -7)
-    edge:SetColorTexture(1, 0.84, 0.48, 0.6)
-    edge:SetHeight(1)
-    edge:SetPoint("BOTTOMLEFT", bg, "TOPLEFT")
-    edge:SetPoint("BOTTOMRIGHT", bg, "TOPRIGHT")
-    bg.edge = edge
-    bg:Hide(); edge:Hide()
+    bg:SetColorTexture(0.02, 0.02, 0.03, 0.92)
+    local edges = {}
+    for i, side in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" }, { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
+        local edge = tip:CreateTexture(nil, "ARTWORK", nil, -7)
+        edge:SetColorTexture(0.62, 0.62, 0.66, 0.55)
+        if i < 3 then edge:SetHeight(1) else edge:SetWidth(1) end
+        edge:SetPoint(side[1], bg, side[1])
+        edge:SetPoint(side[2], bg, side[2])
+        edges[i] = edge
+    end
+    function bg:Shown(on)
+        self:SetShown(on)
+        for _, edge in ipairs(edges) do edge:SetShown(on) end
+    end
+    bg:Shown(false)
     tip.PackRatPanel = bg
     if tip.HookScript then
-        tip:HookScript("OnTooltipCleared", function(self)
-            if self.PackRatPanel then self.PackRatPanel:Hide(); self.PackRatPanel.edge:Hide() end
-        end)
-        tip:HookScript("OnHide", function(self)
-            if self.PackRatPanel then self.PackRatPanel:Hide(); self.PackRatPanel.edge:Hide() end
-        end)
+        local function gone(self) if self.PackRatPanel then self.PackRatPanel:Shown(false) end end
+        tip:HookScript("OnTooltipCleared", gone)
+        tip:HookScript("OnHide", gone)
     end
     return bg
 end
@@ -39,7 +43,7 @@ local function showPanel(tip, line)
     bg:ClearAllPoints()
     bg:SetPoint("TOPLEFT", text, "TOPLEFT", -6, 4)
     bg:SetPoint("BOTTOMRIGHT", tip, "BOTTOMRIGHT", -4, 4)
-    bg:Show(); bg.edge:Show()
+    bg:Shown(true)
 end
 
 local function head(tip)
@@ -78,10 +82,10 @@ local function addOwned(tip, id)
             local bank = ns.Storage.Char(entry.who).bank
             parts[#parts + 1] = "bank " .. entry.bank .. (bank and bank.doubt and "?" or "")
         end
-        row(tip, ns.Storage.ColoredName(entry.who), table.concat(parts, ", "), 1, 1, 1, 0.8, 0.8, 0.8)
+        row(tip, ns.Storage.ColoredName(entry.who), table.concat(parts, ", "), 1, 1, 1, 0.92, 0.92, 0.92)
     end
     if mode == "me" then return end
-    if #list > limit and limit > 0 then row(tip, (#list - limit) .. " more (hold Shift)", nil, 0.6, 0.6, 0.6) end
+    if #list > limit and limit > 0 then row(tip, (#list - limit) .. " more (hold Shift)", nil, 0.78, 0.78, 0.8) end
     if #list > 1 or mode == "total" then row(tip, "Total owned", total, 0.85, 0.64, 0.25, 1, 1, 1) end
 end
 
@@ -91,15 +95,15 @@ local function status(quest)
     if quest.failed then return "failed", 1, 0.3, 0.3 end
     if quest.complete then return "ready to turn in", 0.3, 1, 0.3 end
     if quest.active then return "in your log", 1, 0.82, 0 end
-    if quest.done then return "completed", 0.5, 0.5, 0.5 end
+    if quest.done then return "completed", 0.72, 0.72, 0.74 end
     if quest.level > (UnitLevel("player") or 1) then return "from level " .. quest.level, 1, 0.4, 0.3 end
-    if quest.locked then return "you need its starting item", 0.6, 0.6, 0.6 end
+    if quest.locked then return "you need its starting item", 0.78, 0.78, 0.8 end
     if quest.repeatable then return quest.before and "repeatable, done before" or "repeatable", 0.4, 0.7, 1 end
-    return "not done", 0.8, 0.8, 0.8
+    return "not done", 0.92, 0.92, 0.92
 end
 
 local SIDE = { Alliance = "|cff5fa8ff", Horde = "|cffff6050" }
-local WORTH = { [0] = { 0.6, 0.6, 0.6 }, [1] = { 1, 0.6, 0.2 }, [2] = { 1, 0.82, 0 }, [3] = { 0.3, 1, 0.3 } }
+local WORTH = { [0] = { 0.78, 0.78, 0.8 }, [1] = { 1, 0.6, 0.2 }, [2] = { 1, 0.82, 0 }, [3] = { 0.3, 1, 0.3 } }
 local function addQuests(tip, id)
     local all = IsShiftKeyDown()
     local quests = {}
@@ -120,7 +124,7 @@ local function addQuests(tip, id)
     local worth, top, sure = ns.Quests.Worth(id)
     for i, quest in ipairs(quests) do
         if i > limit then
-            row(tip, ("%d more quests%s"):format(#quests - limit, all and "" or " (hold Shift)"), nil, 0.6, 0.6, 0.6)
+            row(tip, ("%d more quests%s"):format(#quests - limit, all and "" or " (hold Shift)"), nil, 0.78, 0.78, 0.8)
             break
         end
         local name = USE[quest.use] .. quest.name .. (quest.side and " " .. SIDE[quest.side] .. "(" .. quest.side .. ")|r" or "") .. (all and " #" .. quest.id or "")
@@ -132,11 +136,11 @@ local function addQuests(tip, id)
             have = quest.needed and ("have |c%s%d / %d|r"):format(color, bags, quest.needed) or ("have %d"):format(bags)
             if bank > 0 then have = have .. (" (+%d in bank)"):format(bank) end
         end
-        if quest.zone or have then row(tip, "   " .. (quest.zone or ""), have, 0.6, 0.6, 0.6) end
+        if quest.zone or have then row(tip, "   " .. (quest.zone or ""), have, 0.78, 0.78, 0.8) end
         local reward = worth[quest.id]
         if reward then
             local color = WORTH[reward.score]
-            row(tip, "   Reward: " .. reward.name, reward.says, 0.6, 0.6, 0.6, color[1], color[2], color[3])
+            row(tip, "   Reward: " .. reward.name, reward.says, 0.78, 0.78, 0.8, color[1], color[2], color[3])
         end
     end
     if top and sure then
@@ -160,7 +164,7 @@ local function addAdvice(tip, id)
     for _, line in ipairs(rows) do
         local c = ADVICE[line[3]]
         if c then row(tip, line[1], line[2], c[1], c[2], c[3])
-        else row(tip, line[1], line[2], 0.71, 0.66, 0.58, 1, 1, 1) end
+        else row(tip, line[1], line[2], 0.86, 0.83, 0.76, 1, 1, 1) end
     end
 end
 
@@ -175,7 +179,7 @@ local function addGear(tip, id, link)
     for _, line in ipairs(rows or {}) do
         local c = ADVICE[line[3]]
         if c then row(tip, line[1], line[2], c[1], c[2], c[3])
-        else row(tip, line[1], line[2], 0.71, 0.66, 0.58, 1, 1, 1) end
+        else row(tip, line[1], line[2], 0.86, 0.83, 0.76, 1, 1, 1) end
     end
 end
 
@@ -192,27 +196,27 @@ local function decorate(tip, data)
         local says = ns.QuestReward.Line(link, id)
         if says then row(tip, says, nil, 1, 0.82, 0) end
     end
-    if ns.BestGear.IsTop(id) then row(tip, "|T" .. ns.BestGear.STAR .. ":14|t Best in slot", "for your level", 1, 0.82, 0, 0.8, 0.8, 0.8)
+    if ns.BestGear.IsTop(id) then row(tip, "|T" .. ns.BestGear.STAR .. ":14|t Best in slot", "for your level", 1, 0.82, 0, 0.92, 0.92, 0.92)
     elseif ns.Recipes.Needed(id, data.hyperlink) then row(tip, "|T" .. ns.BestGear.STAR .. ":14|t You don't have this pattern", nil, 1, 0.82, 0) end
     local quest, name, color = ns.Quests.Set(id)
     if quest then row(tip, "Quest set: " .. name, nil, color[1], color[2], color[3]) end
     if ns.Get("tipOwned") then addOwned(tip, id) end
     local guild = ns.Get("tipGuild") and ns.Guild.Count(id) or 0
-    if guild > 0 then row(tip, "Guild bank", guild, 0.25, 1, 0.25, 0.8, 0.8, 0.8) end
+    if guild > 0 then row(tip, "Guild bank", guild, 0.25, 1, 0.25, 0.92, 0.92, 0.92) end
     if guild > 0 and ns.Get("tipGuildAge") then
         local age, by = ns.Guild.Age(id)
-        if age then row(tip, "   There for", age, 0.6, 0.6, 0.6, 0.8, 0.8, 0.8) end
-        if by then row(tip, "   Put in by", by, 0.6, 0.6, 0.6, 0.8, 0.8, 0.8) end
+        if age then row(tip, "   There for", age, 0.78, 0.78, 0.92, 0.92, 0.92, 0.8) end
+        if by then row(tip, "   Put in by", by, 0.78, 0.78, 0.92, 0.92, 0.92, 0.8) end
         if ns.GuildTools.Allowed() then
             local group, says, _, level = ns.GuildTools.Stock(id, guild)
             for _, g in ipairs(ns.GuildTools.STOCK) do
-                if g[1] == group and (group ~= "new" or level) then row(tip, "   " .. g[2], says, 1, 0.82, 0, 0.8, 0.8, 0.8) end
+                if g[1] == group and (group ~= "new" or level) then row(tip, "   " .. g[2], says, 1, 0.82, 0, 0.92, 0.92, 0.92) end
             end
         end
     end
     if ns.Get("tipQuests") then addQuests(tip, id) end
     local says, place = ns.BestGear.From(id)
-    if place then row(tip, says, place, 0.71, 0.66, 0.58, 1, 1, 1) end
+    if place then row(tip, says, place, 0.86, 0.83, 0.76, 1, 1, 1) end
     if ns.Get("tipAdvice") then
         addAdvice(tip, id)
         local compare = tip == ShoppingTooltip1 or tip == ShoppingTooltip2 or tip == ItemRefShoppingTooltip1 or tip == ItemRefShoppingTooltip2

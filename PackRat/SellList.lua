@@ -234,39 +234,59 @@ local function makePage(house)
     hint:SetText("Click an item to put it on the Sell tab.")
     page:SetScript("OnShow", function() draw() lookSoon() end)
 end
--- Other addons with tabs here share a small library for it. Where it is, it gives this
--- tab its place beside theirs; else there is only this one, after the game's own.
-local function makeTab(house)
-    if tab or not house.Tabs or not house.SetDisplayMode then return end
-    makePage(house)
+local back -- brings the tab to the front
+
+-- Pack Rat's own tabs on the auction house, this one and What to buy.
+local own, watching = {}, false
+local function hideOwn()
+    for _, one in ipairs(own) do
+        one.page:Hide()
+        PanelTemplates_DeselectTab(one.tab)
+    end
+end
+-- Returns what brings the tab to the front. Other addons with tabs here share a small
+-- library for it. Where it is, it gives the tab its place beside theirs.
+function SellList.AddTab(house, key, shows, label, buttonName)
     local shared = LibStub and LibStub("LibAHTab-1-0", true)
     if shared and shared.CreateTab then
-        shared:CreateTab("PackRat", page, LABEL, LABEL)
-        tab = shared:GetButton("PackRat")
-        return
+        shared:CreateTab(key, shows, label, label)
+        return function() shared:SetSelected(key) end, shared:GetButton(key)
     end
     local holder = CreateFrame("Frame", nil, house) -- so that the game does not count it as its own
     holder:SetSize(1, 1)
-    holder:SetPoint("TOPLEFT", house.Tabs[#house.Tabs], "TOPRIGHT", 3, 0)
-    tab = CreateFrame("Button", "PackRatSellTab", holder, "AuctionHouseFrameTabTemplate")
-    tab:SetPoint("TOPLEFT")
-    tab:SetText(LABEL)
-    PanelTemplates_TabResize(tab, 20, nil, 70)
-    PanelTemplates_DeselectTab(tab)
-    tab:SetScript("OnClick", function()
+    holder:SetPoint("TOPLEFT", own[#own] and own[#own].tab or house.Tabs[#house.Tabs], "TOPRIGHT", 3, 0)
+    local button = CreateFrame("Button", buttonName, holder, "AuctionHouseFrameTabTemplate")
+    button:SetPoint("TOPLEFT")
+    button:SetText(label)
+    PanelTemplates_TabResize(button, 20, nil, 70)
+    PanelTemplates_DeselectTab(button)
+    own[#own + 1] = { page = shows, tab = button }
+    local function open()
         house:SetDisplayMode({}) -- nothing of the game's own
         house.displayMode = nil
         for _, other in ipairs(house.Tabs) do PanelTemplates_DeselectTab(other) end
-        PanelTemplates_SelectTab(tab)
-        house:SetTitle(LABEL)
-        page:Show()
+        hideOwn()
+        PanelTemplates_SelectTab(button)
+        house:SetTitle(label)
+        shows:Show()
+    end
+    button:SetScript("OnClick", function()
+        open()
         PlaySound(SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_TAB or 841)
     end)
-    hooksecurefunc(house, "SetDisplayMode", function(_, mode)
-        if not mode or #mode == 0 then return end
-        page:Hide()
-        PanelTemplates_DeselectTab(tab)
-    end)
+    if not watching then
+        watching = true
+        hooksecurefunc(house, "SetDisplayMode", function(_, mode)
+            if mode and #mode > 0 then hideOwn() end
+        end)
+    end
+    return open, button
+end
+local function makeTab(house)
+    if tab or not house.Tabs or not house.SetDisplayMode then return end
+    makePage(house)
+    back, tab = SellList.AddTab(house, "PackRat", page, LABEL, "PackRatSellTab")
+    if ns.BuyList then ns.BuyList.MakeTab(house) end
 end
 
 ---------------------------------------------------------------- a word on what is on the Sell tab
@@ -322,6 +342,13 @@ ns.On("AUCTION_HOUSE_SHOW", function()
             hooked = true
             hooksecurefunc(AuctionHouseFrame, "SetPostItem", function(...) ns.Safe(posted, ...) end)
         end
+    end) end)
+end)
+-- Something went up: back to the list for the next one.
+ns.On("AUCTION_HOUSE_AUCTION_CREATED", function()
+    posting = nil
+    C_Timer.After(0.2, function() ns.Safe(function()
+        if back and AuctionHouseFrame and AuctionHouseFrame:IsShown() then back() end
     end) end)
 end)
 ns.On("AUCTION_HOUSE_CLOSED", function()

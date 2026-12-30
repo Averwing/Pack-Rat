@@ -89,6 +89,8 @@ local function reagents(supply)
     return list
 end
 
+Raids.Reagents = reagents
+
 ---------------------------------------------------------------- the plan
 Raids.GROUPS = {
     { "farm", "Farm this", "still missing for the supplies below" },
