@@ -1,0 +1,44 @@
+# Sends the version in PackRat/PackRat.toc to CurseForge, ONLY when the number in
+# .github/release-version changes on main (or when started by hand).
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/release-version]
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the setup
+        env:
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+        run: |
+          version=$(sed -n 's/^## Version: *//p' PackRat/PackRat.toc | tr -d '\r')
+          wanted=$(tr -d '[:space:]' < .github/release-version 2>/dev/null || true)
+          if [ -n "$wanted" ] && [ "$wanted" != "$version" ]; then
+            echo "::error::release-version says $wanted but PackRat.toc says $version"; exit 1
+          fi
+          if [ -z "$CF_API_KEY" ]; then
+            echo "::error::The CF_API_KEY secret is missing"; exit 1
+          fi
+
+      - name: Get the add-on ready
+        run: bash .github/prepare-release.sh
+
+      - uses: BigWigsMods/packager@v2
+        with:
+          # WoW Forever only. The zip is always named PackRat.zip; the project ID is given here.
+          args: -t dist -g forever -p 1898281 -n "{package-name}:Pack Rat {project-version}"
+        env:
+          skip_invalid: "true" # keeps the spaces in the release name
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
