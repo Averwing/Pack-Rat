@@ -4,6 +4,7 @@ import json, os, re, sys, time, urllib.error, urllib.request, uuid, zipfile
 
 SITE = os.environ.get("CF_SITE", "https://wow.curseforge.com")
 PROJECT = "1898281"
+KEY = os.environ.get("CF_API_KEY", "").strip()  # a pasted secret often ends in a line break
 FOREVER = 88568  # CurseForge's "game version type" for WoW Forever
 
 
@@ -17,7 +18,7 @@ def read(path):
 
 
 def call(path, data=None, content_type=None):
-    headers = {"x-api-token": os.environ["CF_API_KEY"], "User-Agent": "PackRat-release"}
+    headers = {"x-api-token": KEY, "User-Agent": "PackRat-release"}
     if content_type:
         headers["Content-Type"] = content_type
     try:
@@ -27,7 +28,7 @@ def call(path, data=None, content_type=None):
         fail("CurseForge said %s: %s" % (e.code, e.read().decode(errors="replace")[:500]))
 
 
-if not os.environ.get("CF_API_KEY"):
+if not KEY:
     fail("The CF_API_KEY secret is missing")
 
 toc = read("PackRat/PackRat.toc")
