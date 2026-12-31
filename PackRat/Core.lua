@@ -141,8 +141,13 @@ end
 
 -- Errors go to the normal error handler (so BugSack sees them) without
 -- stopping the other listeners.
+-- The game's xpcall passes arguments on; plain Lua 5.1 does not, and then a closure is needed.
+local PASSES = select(2, xpcall(function(a) return a end, function() end, 7)) == 7
 function ns.Safe(fn, ...)
-    local args, n = { ... }, select("#", ...)
+    if PASSES then return xpcall(fn, geterrorhandler(), ...) end
+    local n = select("#", ...)
+    if n == 0 then return xpcall(fn, geterrorhandler()) end
+    local args = { ... }
     return xpcall(function() return fn(unpack(args, 1, n)) end, geterrorhandler())
 end
 
@@ -233,6 +238,24 @@ function ns.Slowly(key, fn)
         else C_Timer.After(0, step) end
     end
     step()
+end
+
+-- Work that comes round every few seconds, all on one clock instead of a frame each.
+-- first: seconds before the first time (default: every).
+local every, clock = {}, nil
+function ns.Every(seconds, fn, first)
+    every[#every + 1] = { seconds = seconds, left = first or seconds, fn = fn }
+    if clock then return end
+    clock = CreateFrame("Frame")
+    clock:SetScript("OnUpdate", function(_, elapsed)
+        for _, job in ipairs(every) do
+            job.left = job.left - (elapsed or 0)
+            if job.left <= 0 then
+                job.left = job.seconds
+                ns.Safe(job.fn)
+            end
+        end
+    end)
 end
 
 -- A clock that stands still while the mouse is over the pocket, so nothing

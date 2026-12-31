@@ -191,13 +191,7 @@ function Towers.Watch()
     end
 end
 
-local since, ticker = 0, CreateFrame("Frame")
-ticker:SetScript("OnUpdate", function(_, elapsed)
-    since = since + (elapsed or 0)
-    if since < 0.5 then return end
-    since = 0
-    if ns.db then ns.Safe(Towers.Watch) end
-end)
+ns.Every(0.5, function() if ns.db then Towers.Watch() end end)
 
 ---------------------------------------------------------------- the arrow at the tower
 local progress = {} -- [key] = the point of the way up you have reached

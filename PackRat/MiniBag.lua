@@ -206,23 +206,27 @@ local function takeIn(b)
     for i = 1, b:GetNumPoints() do from.points[i] = { b:GetPoint(i) } end
     hook(b)
     working = true
-    -- LibDBIcon nails its buttons to a layer that would be behind the bag.
-    b:SetFixedFrameStrata(false)
-    b:SetFixedFrameLevel(false)
-    b:SetParent(drawer)
-    b:SetFrameStrata("DIALOG")
-    b:SetFrameLevel(drawer:GetFrameLevel() + 5)
-    -- In here a drag sorts the buttons, instead of moving it around the minimap.
-    b:SetScript("OnDragStart", dragStart)
-    b:SetScript("OnDragStop", dragStop)
-    b:RegisterForDrag("LeftButton")
+    -- Whatever goes wrong in here, the bag goes on listening afterwards.
+    local fine = ns.Safe(function()
+        -- LibDBIcon nails its buttons to a layer that would be behind the bag.
+        b:SetFixedFrameStrata(false)
+        b:SetFixedFrameLevel(false)
+        b:SetParent(drawer)
+        b:SetFrameStrata("DIALOG")
+        b:SetFrameLevel(drawer:GetFrameLevel() + 5)
+        -- In here a drag sorts the buttons, instead of moving it around the minimap.
+        b:SetScript("OnDragStart", dragStart)
+        b:SetScript("OnDragStop", dragStop)
+        b:RegisterForDrag("LeftButton")
+    end)
     working = false
-    held[b] = from
+    if fine then held[b] = from end
 end
 local function giveBack(b)
     local from = held[b]
     held[b] = nil
     working = true
+    ns.Safe(function()
     b:SetParent(from.parent)
     b:SetFrameStrata(from.strata)
     b:SetFrameLevel(from.level)
@@ -236,6 +240,7 @@ local function giveBack(b)
     b:SetScript("OnDragStart", from.start)
     b:SetScript("OnDragStop", from.stop)
     b:RegisterForDrag("LeftButton")
+    end)
     working = false
 end
 

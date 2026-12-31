@@ -10,6 +10,7 @@ ns.Tidy = Tidy
 local AT_ONCE, STEP, GIVE_UP = 6, 0.1, 6 -- moves on their way, seconds, seconds without any change
 local PER_SECOND, MOST, LONGEST = 14, 400, 90 -- moves in any second, moves and seconds in one sort
 local SETTLE = 2 -- seconds until a move that shows no effect is tried again
+local SPARE = 3 -- moves that may wait up for the next step, so the pace stays even
 
 local function locks()
     local char = ns.Storage.Char()
@@ -117,8 +118,10 @@ end
 
 -- Slots that may be sorted, in order. Second: how many of them are still moving.
 -- Third: the bags that only take some things, each with its own slots.
+-- Whether an item is for a quest, asked once for each sort, not on every step.
+local questOf, groupOf = {}, {}
 local function read(bank)
-    local slots, special, quest, group, place, busy = {}, {}, {}, {}, 0, 0
+    local slots, special, quest, group, place, busy = {}, {}, questOf, groupOf, 0, 0
     local together = ns.Get("sortQuests")
     for _, bag in ipairs(bank and Items.BankContainers() or Items.BagContainers()) do
         local skip = bank and ignoredInBank or ignored
@@ -358,7 +361,7 @@ function Tidy.Start(own, bank)
         C_Container.SortBags()
         return
     end
-    sent = {}
+    sent, questOf, groupOf = {}, {}, {}
     -- Already in order: say so and leave the marks alone, or they blink for nothing.
     local slots, busy, special = read(bank)
     local panel = bank and BankFrame and BankFrame.BankPanel
@@ -367,8 +370,10 @@ function Tidy.Start(own, bank)
         ns.Print(bank and "bank sorted." or "bags sorted.")
         return
     end
-    local last, changedAt, filling = nil, GetTime(), false
+    local last, changedAt = nil, GetTime()
     local tries, moved, startedAt = {}, 0, GetTime()
+    -- An even pace: a little allowance every step, instead of a burst and then a wait.
+    local credit, creditAt = SPARE, GetTime()
     local function step()
         if bank and not ns.Storage.bankOpen then Tidy.Stop("stopped sorting: the bank is closed.") return end
         if InCombatLockdown() then Tidy.Stop("stopped sorting: combat started.") return end
@@ -388,17 +393,20 @@ function Tidy.Start(own, bank)
         -- Items that keep changing places would otherwise be moved for ever.
         if moved >= MOST or GetTime() - startedAt > LONGEST then Tidy.Stop("stopped sorting: it was taking too long.") return end
         while recent[1] and GetTime() - recent[1] >= 1 do table.remove(recent, 1) end
-        local room = math.min(AT_ONCE - math.floor(busy / 2), PER_SECOND - #recent)
-        if room <= 0 or filling and busy > 0 then return end -- first all stacks, then the order
+        local now = GetTime()
+        credit, creditAt = math.min(SPARE, credit + (now - creditAt) * PER_SECOND), now
+        -- Moves still on their way are left out of the plan, so new ones need not wait for them.
+        local room = math.min(AT_ONCE - math.floor(busy / 2), PER_SECOND - #recent, math.floor(credit))
+        if room <= 0 then return end
         local panel = bank and BankFrame and BankFrame.BankPanel
-        local moves, fills = Tidy.Plan(slots, room, panel and panel.GetMaximumTotalSlotsPerPage and panel:GetMaximumTotalSlotsPerPage(), special, tries)
+        local moves = Tidy.Plan(slots, room, panel and panel.GetMaximumTotalSlotsPerPage and panel:GetMaximumTotalSlotsPerPage(), special, tries)
         if #moves == 0 then
             if busy == 0 then Tidy.Stop(bank and "bank sorted." or "bags sorted.") end
             return
         end
-        filling = fills or false
         for i, move in ipairs(moves) do
             if i > room then break end
+            credit = credit - 1
             moved = moved + 1
             recent[#recent + 1] = GetTime()
             for _, s in ipairs(move) do sent[s.bag .. ":" .. s.slot] = { s.id, s.count, GetTime() } end

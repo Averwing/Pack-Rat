@@ -8,6 +8,7 @@ ns.BuyList = BuyList
 local WIDE, ROW, HEAD = 364, 38, 24 -- of a column
 local LABEL = "What to buy"
 local HINT = "Click an item to search for it."
+local SPOTS = "Interface\\Icons\\INV_Misc_Map_01"
 local page -- { frame, columns, open, pick }
 
 ---------------------------------------------------------------- what you need
@@ -63,7 +64,7 @@ local ALL = { "all", "raids" }
 -- What the drop-down is on: "all", a raid, or "quests".
 local function picked()
     local pick = ns.db.buyPick or "all"
-    if pick == "quests" then return pick end
+    if pick == "quests" or pick == "trades" then return pick end
     for _, raid in ipairs(ns.Raids.LIST) do if raid[1] == pick then return pick, raid end end
     return "all", ALL
 end
@@ -192,7 +193,10 @@ local function chance(id)
     return rates[id]
 end
 -- Where to gather it: the skill it takes and the best ground.
+local CLOTH = { [2589] = "Westfall, the Barrens", [2592] = "Redridge, Hillsbrad", [4306] = "Arathi, Stranglethorn",
+    [4338] = "Tanaris, the Hinterlands", [14047] = "the Plaguelands, Winterspring" }
 local FARM = {}
+local BLACK_LOTUS = 13468
 for _, kind in ipairs({
     { 182, "Herbalism", {
     [2447] = { 1, "Durotar, Mulgore, Elwynn Forest" },
@@ -403,13 +407,45 @@ local function best(id)
     return ranked[id]
 end
 -- "Farm: Winterspring (your Herbalism 300)", only when the character you are on gathers it.
+-- Leather, cloth and fish: where you and other Pack Rats really found them.
+local SKINNING = 393
+function BuyList.Learns(id)
+    return FISH[id] and "fish" or CLOTH[id] and "cloth" or FARM[id] and FARM[id].line == SKINNING and "skin" or nil
+end
+local function learned(id)
+    if not BuyList.Learns(id) or not ns.Learned then return nil end
+    local zones, finds = ns.Learned.Grounds(id)
+    return zones, zones and ("from %d finds"):format(finds)
+end
+
 local function farm(id)
     local spot = FARM[id]
     local rank = spot and ns.Recipes.Skill(spot.line)
     if not rank then return nil end
+    local zones, finds = learned(id)
     local short = rank < spot.skill and ", needs " .. spot.skill or ""
-    return ("%s: %s (%s %d%s)"):format(spot.ore and "Or mine" or "Or farm", best(spot.from or id) or spot.where, spot.name, rank, short)
+    return ("%s: %s (%s %d%s)%s"):format(spot.ore and "Or mine" or "Or farm", best(spot.from or id) or zones or spot.where, spot.name, rank, short,
+        id == BLACK_LOTUS and ". High-level herbs can give one too" or finds and ", " .. finds or "")
 end
+
+-- Pay Dirt, another add-on, can show the places on the map. It is never needed: without it,
+-- or with an older one, there is no button. What it should show for an item, or nil when it
+-- has nothing to show: fish and skins have no places it knows of.
+local function payDirt()
+    local api = rawget(_G, "PayDirtAPI")
+    return type(api) == "table" and type(api.ShowSpots) == "function" and api.ShowSpots or nil
+end
+local function onMap(entry)
+    local id = entry.id
+    if not id or not payDirt() or entry.total or entry.recipe or FISH[id] or CLOTH[id] then return nil end
+    local spot = FARM[id]
+    if spot then
+        id = spot.from or id
+        return NODES[id] and farm(id) and id or nil
+    end
+    return entry.where and id or nil
+end
+BuyList.OnMap = onMap
 BuyList.FarmAt = farm
 
 -- { id, where = true, title, why }, or nil when nothing is known.
@@ -419,7 +455,12 @@ local function findAt(id)
         local rank = ns.Recipes and ns.Recipes.Skill(356)
         if not rank then return nil end
         local why = "Fishing " .. rank .. (fish[2] and " of " .. fish[2] or "") .. (fish[3] and ". " .. fish[3] or "")
-        return { id = id, where = true, have = 0, title = "Or fish it: " .. fish[1], why = why }
+        local zones, finds = learned(id)
+        return { id = id, where = true, have = 0, title = "Or fish it: " .. (zones or fish[1]), why = finds and why .. ", " .. finds or why }
+    end
+    if CLOTH[id] then
+        local zones, finds = learned(id)
+        return { id = id, where = true, have = 0, title = "Or farm it: " .. (zones or CLOTH[id]), why = "Humanoids drop it" .. (finds and ", " .. finds or "") }
     end
     if farm(id) then return nil end -- the row itself says where
     local db = ns.Quests.Database and ns.Quests.Database()
@@ -444,10 +485,10 @@ local function findAt(id)
     if #order == 0 then return nil end
     table.sort(order, function(a, b) if zones[a].n ~= zones[b].n then return zones[a].n > zones[b].n end return a < b end)
     local zone = order[1]
-    local seen, loots = ns.Learned.Rate(id) -- counted by you and other Pack Rats
+    local seen, loots, people = ns.Learned.Rate(id) -- counted by you and other Pack Rats
     local percent = seen or chance(id)
     local more = #drops - 1
-    local rate = seen and (". %d%% of %d loots"):format(seen, loots)
+    local rate = seen and (". %d%% of %d loots, counted by %d Pack Rat%s"):format(seen, loots, people, people == 1 and "" or "s")
         or not percent and (loots > 0 and (". Rate: %d loots so far"):format(loots) or ". Drop rate not known") or ""
     local others = {} -- the next two places: three in all
     for i = 2, math.min(3, #order) do others[#others + 1] = ns.Places.ZoneName(order[i]) end
@@ -463,9 +504,6 @@ end
 local SOLD = {}
 for _, id in ipairs({ 2320, 2321, 4291, 8343, 14341, 2324, 2604, 2605, 4340, 4341, 4342, 6260, 6261, 10290, 3371, 3372, 8925, 18256,
     4289, 2880, 3466, 18567, 3857, 4470, 2678, 2692, 3713 }) do SOLD[id] = true end
-
-local CLOTH = { [2589] = "Westfall, the Barrens", [2592] = "Redridge, Hillsbrad", [4306] = "Arathi, Stranglethorn",
-    [4338] = "Tanaris, the Hinterlands", [14047] = "the Plaguelands, Winterspring" }
 
 local found = {} -- [id] = the lines for a tooltip, looked up once
 ns.On("PACKRAT_LEARNED", function() found = {} end)
@@ -489,7 +527,78 @@ function BuyList.GroundAt(id)
         found[id] = at and { plain(at.title), at.why } or false
     end
     if found[id] then return found[id][1], found[id][2] end
-    if CLOTH[id] then return "Farm it: humanoids in " .. CLOTH[id] end
+end
+
+---------------------------------------------------------------- leveling a profession
+-- From the recipes read at a profession window: which ones give a skill point for the
+-- least, and what to buy for a few of them. Colours as the game gives them.
+local CHANCE = { [0] = 1, [1] = 0.75, [2] = 0.25 } -- how often a make gives a point
+local COLOR = { [0] = "|cffff8040Orange|r: a point every time", [1] = "|cffffff00Yellow|r: a point most times",
+    [2] = "|cff40c040Green|r: a point now and then" }
+local MAKES, PICKS, TOP_SKILL = 5, 3, 300
+local function cost(id)
+    if VIAL[id] or SOLD[id] then
+        local vendor = (Items.Info(id).price or 0) * 4 -- vendors ask about four times what they pay
+        if vendor > 0 then return vendor, true end
+    end
+    return price(id)
+end
+
+-- { { name, line, rank, done, stale, rows } }, one for each profession whose recipes were read.
+function BuyList.TradeLook()
+    local me = ns.db.roster[ns.Storage.Me()]
+    local out = {}
+    for line, book in pairs(me and me.books or {}) do
+        local rank, name = ns.Recipes.Skill(line)
+        if rank then
+            local read = me.bookRank and me.bookRank[line]
+            local trade = { line = line, name = name or ns.Recipes.TRADE[line] or "Profession", rank = rank, rows = {},
+                done = rank >= TOP_SKILL, stale = read ~= nil and rank - read >= 10 }
+            local picks, good = {}, false
+            for _, recipe in ipairs(book) do
+                local chance = CHANCE[recipe.diff]
+                if chance and recipe.need and next(recipe.need) then
+                    local each, known = 0, true
+                    for item, n in pairs(recipe.need) do
+                        local p = cost(item)
+                        if p then each = each + p * n else known = false end
+                    end
+                    picks[#picks + 1] = { recipe = recipe, chance = chance, point = known and each / chance or nil }
+                    good = good or chance >= 0.75
+                end
+            end
+            table.sort(picks, function(a, b)
+                if (a.chance >= 0.75) ~= (b.chance >= 0.75) then return a.chance >= 0.75 end
+                if (a.point ~= nil) ~= (b.point ~= nil) then return a.point ~= nil end
+                if a.point and b.point and a.point ~= b.point then return a.point < b.point end
+                if a.chance ~= b.chance then return a.chance > b.chance end
+                return (a.recipe.name or "") < (b.recipe.name or "")
+            end)
+            local spare = {}
+            for i = 1, trade.done and 0 or math.min(PICKS, #picks) do
+                local p = picks[i]
+                if good and p.chance < 0.75 then break end -- green only when there is nothing better
+                local r = p.recipe
+                local list = {}
+                for item, n in pairs(r.need) do list[#list + 1] = { item, n } end
+                table.sort(list, function(a, b) return a[1] < b[1] end)
+                trade.rows[#trade.rows + 1] = { id = r.out or list[1][1], recipe = true, title = r.name or "...", have = 0, want = 0, mail = 0,
+                    why = COLOR[r.diff] .. (". Make %d"):format(MAKES), right = p.point and Items.ShortMoney(p.point) .. " a point" or "No price yet",
+                    tip = r.out ~= nil }
+                for _, part in ipairs(list) do
+                    local id, want = part[1], part[2] * MAKES
+                    if not spare[id] then spare[id] = count(id) + (bought[id] or 0) end
+                    local have = math.min(spare[id], want)
+                    spare[id] = spare[id] - have
+                    local each, vendor = cost(id)
+                    trade.rows[#trade.rows + 1] = { id = id, want = want, have = have, mail = 0, part = true, vendor = vendor and each or nil }
+                end
+            end
+            out[#out + 1] = trade
+        end
+    end
+    table.sort(out, function(a, b) return a.name < b.name end)
+    return out
 end
 
 -- The same for quests: { mine, later } with only what is still missing.
@@ -566,9 +675,29 @@ local function makeRow(content)
     local glow = b:CreateTexture(nil, "HIGHLIGHT")
     glow:SetAllPoints()
     glow:SetColorTexture(1, 0.82, 0.4, 0.12)
+    -- With Pay Dirt installed: show where to farm it on the map.
+    b.spots = CreateFrame("Button", nil, b)
+    b.spots:SetSize(16, 16)
+    b.spots:SetPoint("BOTTOMRIGHT", -4, 3)
+    b.spots:SetNormalTexture(SPOTS)
+    b.spots:SetHighlightTexture(SPOTS, "ADD")
+    b.spots:SetScript("OnClick", function(self)
+        local show, id = payDirt(), onMap(self:GetParent().entry)
+        if show and id then ns.Safe(show, id) end
+    end)
+    b.spots:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Show where to farm it on your map (Pay Dirt)")
+        GameTooltip:Show()
+    end)
+    b.spots:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b.spots:Hide()
     b:RegisterForClicks("LeftButtonUp")
-    b:SetScript("OnClick", function(self) ns.Safe(search, self.entry.id) end)
-    b:SetScript("OnEnter", function(self) ns.Safe(function() W.Tooltip(self, nil, self.entry.id) end) end)
+    b:SetScript("OnClick", function(self) if not self.entry.recipe then ns.Safe(search, self.entry.id) end end)
+    b:SetScript("OnEnter", function(self)
+        if self.entry.recipe and not self.entry.tip then return end
+        ns.Safe(function() W.Tooltip(self, nil, self.entry.id) end)
+    end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
     return b
 end
@@ -626,7 +755,35 @@ local function refresh()
     end
 end
 
--- groups: { list, heading, what stands on the right, what stands below the name }
+-- What all that is missing costs at today's lowest prices, each thing the cheaper way:
+-- bought ready or as its materials. Second: how many have no price, or no known amount.
+function BuyList.Total(list)
+    local sum, unknown = 0, 0
+    for i, entry in ipairs(list) do
+        if not (entry.part or entry.total or entry.where or entry.recipe) then
+            local missing = entry.want - entry.have - entry.mail
+            if entry.unsure then unknown = unknown + 1
+            elseif missing > 0 then
+                local each = price(entry.id)
+                local cost = each and each * missing
+                for j = i + 1, #list do
+                    local below = list[j]
+                    if not (below.part or below.total or below.where) then break end
+                    if below.total and below.parts and (not cost or below.parts < cost) then cost = below.parts end
+                end
+                if cost then sum = sum + cost else unknown = unknown + 1 end
+            end
+        end
+    end
+    return sum, unknown
+end
+local function totalText(list)
+    local sum, unknown = BuyList.Total(list)
+    if sum <= 0 then return "" end
+    return "About " .. Items.ShortMoney(sum) .. (unknown > 0 and (", %d without a price"):format(unknown) or "")
+end
+
+-- groups: { list, heading, what stands on the right, what stands below the name, with a total }
 local function fill(column, groups, nothing)
     local content, rows, heads = column.content, column.rows, column.heads
     local y, n, h = 0, 0, 0
@@ -638,6 +795,13 @@ local function fill(column, groups, nothing)
             heads[h]:ClearAllPoints()
             heads[h]:SetPoint("TOPLEFT", 0, -y - 5)
             heads[h]:SetText(group[2])
+            local sums = column.sums
+            sums[h] = sums[h] or W.Text(content, "faint")
+            sums[h]:ClearAllPoints()
+            sums[h]:SetPoint("TOPRIGHT", content, "TOPRIGHT", -6, -y - 6)
+            sums[h]:SetText(group[5] and totalText(list) or "")
+            sums[h]:Show()
+            heads[h]:SetPoint("RIGHT", sums[h], "LEFT", -6, 0)
             heads[h]:SetTextColor(unpack(W.AMBER))
             heads[h]:Show()
             y = y + HEAD
@@ -646,12 +810,12 @@ local function fill(column, groups, nothing)
                 rows[n] = rows[n] or makeRow(content)
                 local b, item = rows[n], Items.Info(entry.id)
                 b.entry = entry
-                shown[entry.id] = true
+                if entry.id then shown[entry.id] = true end
                 b:ClearAllPoints()
                 local inset = (entry.part or entry.total or entry.where) and 22 or 0 -- under the item it makes
                 b:SetPoint("TOPLEFT", inset, -y)
                 b:SetWidth(WIDE - 24 - inset)
-                b.icon:SetShown(not entry.total and not entry.where)
+                b.icon:SetShown(entry.id ~= nil and not entry.total and not entry.where)
                 b.icon:SetItem(item.icon, entry.have, item.quality)
                 local title, why, right = item.name or "...", nil, nil
                 b.name:SetTextColor(Items.Color(item.quality))
@@ -661,6 +825,8 @@ local function fill(column, groups, nothing)
                 elseif entry.where then
                     title, why = entry.title, entry.why
                     b.name:SetTextColor(unpack(W.AMBER))
+                elseif entry.recipe then
+                    title, why, right = entry.title, entry.why, entry.right
                 elseif entry.part then
                     local text = ("You have %d of %d"):format(entry.have, entry.want)
                     why = entry.vendor and text .. ", " .. Items.ShortMoney(entry.vendor) .. " each at a vendor" or priced(text, entry.id)
@@ -674,7 +840,8 @@ local function fill(column, groups, nothing)
                 b.why:SetWidth(wide)
                 b.why:SetText(why)
                 -- A line of its own for what you can gather.
-                local ground = not entry.total and not entry.where and farm(entry.id) or nil
+                local ground = not entry.total and not entry.where and not entry.recipe and farm(entry.id) or nil
+                b.spots:SetShown(onMap(entry) ~= nil)
                 b.farm:SetWidth(wide)
                 b.farm:SetText(ground or "")
                 local high = math.ceil(math.max(ROW - 4, 19 + tall(b.why) + (ground and tall(b.farm) + 2 or 0) + 3))
@@ -686,7 +853,7 @@ local function fill(column, groups, nothing)
         end
     end
     for i = n + 1, #rows do rows[i]:Hide() end
-    for i = h + 1, #heads do heads[i]:Hide() end
+    for i = h + 1, #heads do heads[i]:Hide() column.sums[i]:Hide() end
     content:SetHeight(math.max(1, y))
     column.scroll:Fit(y)
     column.empty:SetText(n > 0 and "" or nothing)
@@ -712,25 +879,45 @@ local function drawQuests()
         local look = BuyList.QuestLook()
         if picked() ~= "quests" then return end -- another choice was made meanwhile
         shown = {}
-        fill(page.columns[1], { { look and look.mine or {}, "For quests you have", questNeed, forQuest } },
+        fill(page.columns[1], { { look and look.mine or {}, "For quests you have", questNeed, forQuest, true } },
             not look and "Reading your quests..." or "Nothing to buy for your quests.")
-        fill(page.columns[2], { { look and look.later or {}, "Profession quests you haven't picked up", questNeed, forQuest } },
+        fill(page.columns[2], { { look and look.later or {}, "Profession quests for later", questNeed, forQuest, true } },
             not look and "" or "Nothing for your profession quests.")
         refresh()
     end)
+end
+local function drawTrades()
+    shown = {}
+    local look = BuyList.TradeLook()
+    local columns = { {}, {} }
+    for i, trade in ipairs(look) do
+        local note = trade.done and "as high as it goes" or trade.stale and "open its window to bring this up to date"
+            or #trade.rows == 0 and "nothing gives a point for now" or "cheapest skill points first"
+        local rows = #trade.rows > 0 and trade.rows or { { recipe = true, title = note, why = "", right = "", have = 0, want = 0, mail = 0 } }
+        if #trade.rows > 0 and trade.stale then
+            table.insert(rows, 1, { recipe = true, title = "Open your " .. trade.name .. " window", why = "The colours of these recipes are from a lower skill.", right = "", have = 0, want = 0, mail = 0 })
+        end
+        local list = columns[(i - 1) % 2 + 1]
+        list[#list + 1] = { rows, ("%s %d"):format(trade.name, trade.rank), nil, function() return "" end }
+    end
+    fill(page.columns[1], columns[1], "Open a profession window once, so Pack Rat can read your recipes.")
+    fill(page.columns[2], columns[2], "")
+    refresh()
 end
 local ARROW = "  |TInterface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up:14|t"
 function draw()
     if not page or not page.frame:IsShown() then return end
     local pick, raid = picked()
     local function lit(on, text) return (on and "|cffffd100" or "|cff999999") .. text .. "|r" end
-    page.pick:SetText(lit(pick ~= "quests", pick ~= "all" and raid and raid[2] or "Raids") .. ARROW)
+    page.pick:SetText(lit(pick ~= "quests" and pick ~= "trades", raid and pick ~= "all" and raid[2] or "Raids") .. ARROW)
     page.quests:SetText(lit(pick == "quests", "Quest items"))
+    page.trades:SetText(lit(pick == "trades", "Professions"))
     if pick == "quests" then return drawQuests() end
+    if pick == "trades" then return drawTrades() end
     shown = {}
     local look = BuyList.Look()
     fill(page.columns[1], { { look.flask, "One flask, pick one", function() return "Pick one" end, held },
-        { look.short, "Missing for " .. look.raid[2], need, held } }, "You have all you need.")
+        { look.short, "Missing for " .. look.raid[2], need, held, true } }, "You have all you need.")
     fill(page.columns[2], { { look.enough, "You have enough", nil, held },
         { look.others, "Not for you", nil, forWhom } }, "")
     refresh()
@@ -738,7 +925,7 @@ end
 
 -- The button stands for all raids together; its menu only names them. A tick taken off goes back.
 local function choose(owner)
-    if picked() == "quests" then ns.db.buyPick = nil draw() end
+    if picked() == "quests" or picked() == "trades" then ns.db.buyPick = nil draw() end
     local items = {}
     for _, raid in ipairs(ns.Raids.LIST) do
         items[#items + 1] = { text = raid[2], checked = function() return picked() == raid[1] end,
@@ -771,12 +958,14 @@ local function makePage(house)
         local empty = W.Text(box, "big")
         empty:SetPoint("CENTER")
         empty:SetJustifyH("CENTER")
-        made.columns[n] = { scroll = scroll, content = content, empty = empty, rows = {}, heads = {} }
+        made.columns[n] = { scroll = scroll, content = content, empty = empty, rows = {}, heads = {}, sums = {} }
     end
     made.pick = W.Button(frame, "Raids", 170, choose)
     made.pick:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 70, 5)
     made.quests = W.Button(frame, "Quest items", 130, function() ns.db.buyPick = "quests" draw() end)
     made.quests:SetPoint("LEFT", made.pick, "RIGHT", 6, 0)
+    made.trades = W.Button(frame, "Professions", 120, function() ns.db.buyPick = "trades" draw() end)
+    made.trades:SetPoint("LEFT", made.quests, "RIGHT", 6, 0)
     local hint = W.Text(frame, "faint")
     hint:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", -8, 9)
     hint:SetText(HINT)

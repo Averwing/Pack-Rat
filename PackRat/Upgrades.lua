@@ -180,6 +180,7 @@ Recipes.Skill = skill
 local BLACKSMITH, LEATHER, ALCHEMY, COOK, MINER, TAILOR, ENGINEER, ENCHANT, JEWEL, FIRST_AID = 164, 165, 171, 185, 186, 197, 202, 333, 755, 129
 local TRADE = { [TAILOR] = "Tailoring", [LEATHER] = "Leatherworking", [BLACKSMITH] = "Blacksmithing", [ENGINEER] = "Engineering", [MINER] = "Mining",
     [JEWEL] = "Jewelcrafting", [ALCHEMY] = "Alchemy", [ENCHANT] = "Enchanting", [FIRST_AID] = "First Aid", [COOK] = "Cooking" }
+Recipes.TRADE = TRADE
 local METAL = { BLACKSMITH, ENGINEER, JEWEL }
 local KIND_OF = { [1] = { ENGINEER }, [5] = { TAILOR }, [6] = { LEATHER }, [7] = METAL, [8] = { COOK }, [9] = { ALCHEMY },
     [10] = { BLACKSMITH, LEATHER, TAILOR, ENGINEER, ALCHEMY, ENCHANT }, [12] = { ENCHANT } } -- by subclass
@@ -281,6 +282,8 @@ local function readRecipes()
     char.bookSig = char.bookSig or {}
     local fresh = char.bookSig[line] ~= sig
     char.books[line], char.bookSig[line] = book, sig
+    char.bookRank = char.bookRank or {}
+    char.bookRank[line] = skill(line) -- the colours of the recipes hold for this skill
     if fresh then ns.Fire("PACKRAT_STORAGE") end
     char.learned = char.learned or {}
     char.learned[line] = names -- so that your other characters don't keep these for this one

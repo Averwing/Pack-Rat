@@ -10,12 +10,15 @@ ns.defaults.trailLearn, ns.defaults.trailShare = true, true
 
 local CELL = 40                  -- yards
 local MOST = 80000               -- squares kept
+local SHARED_MOST = 60000        -- ... of which other players may fill this many, so yours always fit
 local DIRS = { { 1, 0 }, { 1, 1 }, { 0, 1 }, { -1, 1 }, { -1, 0 }, { -1, -1 }, { 0, -1 }, { 1, -1 } }
 local PREFIX = "PackRatWay"
 
 local cells                      -- how many squares are saved
 local fresh = {}                 -- steps of your own not yet passed on
 local theirs = {}                -- the same, for players who only have Long Overdue
+local sharing = false            -- true while squares from another player are taken in
+local owed = 0                   -- messages of older routes still owed to someone who asked
 
 local function store(continent, make)
     if not ns.db then return nil end
@@ -42,7 +45,7 @@ local function has(mask, i) return math.floor(mask / 2 ^ (i - 1)) % 2 == 1 end
 local function mark(land, k, i)
     local mask = land[k]
     if not mask then
-        if Trails.Count() >= MOST then return false end
+        if Trails.Count() >= (sharing and SHARED_MOST or MOST) then return false end
         cells, mask = cells + 1, 0
     end
     if has(mask, i) then return false end
@@ -107,14 +110,7 @@ function Trails.Sample()
     end
 end
 
-local ticker = CreateFrame("Frame")
-local since = 0
-ticker:SetScript("OnUpdate", function(_, elapsed)
-    since = since + (elapsed or 0)
-    if since < 0.5 then return end
-    since = 0
-    if ns.db then ns.Safe(Trails.Sample) end
-end)
+ns.Every(0.5, function() if ns.db then Trails.Sample() end end)
 
 ---------------------------------------------------------------- Long Overdue
 -- Long Overdue, the sister add-on, learns routes too. Pack Rat reads them (and changes
@@ -262,6 +258,9 @@ function Trails.Route(continent, north, west, toNorth, toWest)
     return route
 end
 
+-- Someone asked what Pack Rats know (see Learned): a few messages of older routes.
+function Trails.Asked() owed = 6 end
+
 function Trails.Forget()
     if ns.db then ns.db.trails = {} end
     cells, fresh, theirs, kept, round, turnAt = 0, {}, {}, {}, {}, 0
@@ -298,7 +297,9 @@ function Trails.Message()
         end
         table.remove(fresh, 1)
     end
-    if #parts == 0 then
+    -- Older routes only for a Pack Rat that asked.
+    if #parts == 0 and owed > 0 then
+        owed = owed - 1
         for _ = 1, 18 do
             local land, k, mask = old()
             if not land then break end
@@ -314,10 +315,21 @@ function Trails.Message()
 end
 
 -- What someone else sent. Everything is checked before it is believed.
-function Trails.Heard(text)
+-- Only from a player who hasn't just sent some, and only for the two continents or
+-- ground you have walked yourself.
+local heardFrom = {}
+local function welcome(continent, sender)
+    if continent ~= 0 and continent ~= 1 and not store(continent) then return false end
+    local now = GetTime()
+    if heardFrom[sender or "?"] and now - heardFrom[sender or "?"] < 10 then return false end
+    heardFrom[sender or "?"] = now
+    return true
+end
+function Trails.Heard(text, sender)
     local continent, list = tostring(text):match("^1;(%d+);([%d%.,]+)$")
     continent = tonumber(continent)
-    if not continent or continent > 10000 then return 0 end
+    if not continent or #text > 255 or not welcome(continent, sender) then return 0 end
+    sharing = true
     local learned = 0
     for k, mask in list:gmatch("(%d+)%.(%d+)") do
         k, mask = tonumber(k), tonumber(mask)
@@ -327,6 +339,7 @@ function Trails.Heard(text)
             end
         end
     end
+    sharing = false
     return learned
 end
 
@@ -345,15 +358,17 @@ function Trails.HearLongOverdue(text, sender)
     if heardAt[sender or "?"] and now - heardAt[sender or "?"] < 10 then return 0 end
     heardAt[sender or "?"] = now
     local learned, taken = 0, 0
+    sharing = true
     for run in body:gmatch("[^|]+") do
         local px, py
         for x, y in run:gmatch("(%-?%d+),(%-?%d+)") do
             x, y, taken = tonumber(x), tonumber(y), taken + 1
-            if taken > MOST_SQUARES then return learned end
+            if taken > MOST_SQUARES then sharing = false return learned end
             if px then learned = learned + link(continent, px, py, x, y) end
             px, py = x, y
         end
     end
+    sharing = false
     return learned
 end
 
@@ -402,7 +417,7 @@ function Trails.Send()
     if IsInGroup and IsInGroup() then channels[#channels + 1] = (IsInRaid and IsInRaid()) and "RAID" or "PARTY" end
     channels[#channels + 1] = "YELL" -- other Pack Rats close by, no group needed
     -- Now and then a zeppelin tower's way up instead, as Long Overdue does.
-    local message = ns.Get("trailLearn") and math.random(15) == 1 and ns.Towers and ns.Towers.Message() or nil
+    local message = owed > 0 and ns.Get("trailLearn") and math.random(15) == 1 and ns.Towers and ns.Towers.Message() or nil
     message = message or Trails.Message()
     if not message then return end
     turn = turn % #channels + 1
@@ -447,5 +462,7 @@ ns.On("CHAT_MSG_ADDON", function(prefix, text, channel, sender)
         ns.Towers.Heard(text, sender)
         return
     end
-    Trails.Heard(text)
+    sender = not ns.Hidden(sender) and sender or nil
+    if sender and sender:match("^[^%-]+") == (UnitName and UnitName("player")) then return end
+    Trails.Heard(text, sender)
 end)

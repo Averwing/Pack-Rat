@@ -115,13 +115,7 @@ function Flights.Watch()
     end
 end
 
-local ticker, since = CreateFrame("Frame"), 0
-ticker:SetScript("OnUpdate", function(_, elapsed)
-    since = since + (elapsed or 0)
-    if since < 0.5 then return end
-    since = 0
-    if ns.db then ns.Safe(Flights.Watch) end
-end)
+ns.Every(0.5, function() if ns.db then Flights.Watch() end end)
 
 ---------------------------------------------------------------- the line a flight takes
 local function theirs(key)

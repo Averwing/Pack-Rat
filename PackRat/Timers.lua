@@ -303,16 +303,7 @@ function Timers.Update()
     box:Show()
 end
 
-local ticker, since, updated, looked = CreateFrame("Frame"), 0, 0, 0
-ticker:SetScript("OnUpdate", function(_, elapsed)
-    since = since + (elapsed or 0)
-    updated = updated + (elapsed or 0)
-    looked = looked + (elapsed or 0)
-    -- Often, so the sign goes as soon as you move.
-    if looked >= 0.2 and ns.db then looked = 0 ns.Safe(Timers.Sign) end
-    if since < 0.5 then return end
-    since = 0
-    if not ns.db then return end
-    ns.Safe(Timers.Watch)
-    if updated >= 1 then updated = 0 ns.Safe(Timers.Update) end
-end)
+-- Often, so the sign goes as soon as you move.
+ns.Every(0.2, function() if ns.db then Timers.Sign() end end)
+ns.Every(0.5, function() if ns.db then Timers.Watch() end end)
+ns.Every(1, function() if ns.db then Timers.Update() end end)
