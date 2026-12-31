@@ -149,6 +149,55 @@ function Trails.Borrow()
     return learned
 end
 
+---------------------------------------------------------------- Pay Dirt
+-- Pay Dirt (1.0.5 and later) hands over the trails players really walked:
+-- { continent = 1, { north, west }, { north, west }, ... } in yards. They are only read,
+-- and count as other players' ground. Without Pay Dirt, or with an older one, nothing happens.
+-- Pay Dirt leaves out points on straight stretches, so the line between two points was
+-- walked too. Not over a longer gap: that can be a flight or a hearthstone.
+local MOST_POINTS = 50000 -- looked at in one go, so a huge list can't hold up the game
+local STRAIGHT = 400      -- yards
+local function yards(v) return type(v) == "number" and not ns.Hidden(v) and v == v and v end
+function Trails.BorrowPayDirt()
+    local api = rawget(_G, "PayDirtAPI")
+    if not ns.db or not ns.Get("trailLearn") or type(api) ~= "table" or type(api.WalkedTrails) ~= "function" then return 0 end
+    -- A mistake over there must not stop anything here.
+    local fine, list = pcall(api.WalkedTrails)
+    if not fine or type(list) ~= "table" then return 0 end
+    local learned, looked = 0, 0
+    sharing = true
+    for _, trail in ipairs(list) do
+        local continent = type(trail) == "table" and trail.continent
+        if (continent == 0 or continent == 1) and looked < MOST_POINTS then
+            local pn, pw
+            for _, point in ipairs(trail) do
+                local north = type(point) == "table" and yards(point[1])
+                local west = type(point) == "table" and yards(point[2])
+                looked = looked + 1
+                if looked > MOST_POINTS then break end
+                if north and west then
+                    local far = pn and math.sqrt((north - pn) ^ 2 + (west - pw) ^ 2)
+                    if far and far <= STRAIGHT then
+                        local steps = math.max(1, math.ceil(far / (CELL / 2)))
+                        local x, y = cell(pn, pw)
+                        for i = 1, steps do
+                            local nx, ny = cell(pn + (north - pn) * i / steps, pw + (west - pw) * i / steps)
+                            learned = learned + link(continent, x, y, nx, ny)
+                            x, y = nx, ny
+                        end
+                        looked = looked + steps - 1
+                    end
+                    pn, pw = north, west
+                else
+                    pn, pw = nil, nil
+                end
+            end
+        end
+    end
+    sharing = false
+    return learned
+end
+
 ---------------------------------------------------------------- finding the way
 local function push(heap, item)
     heap[#heap + 1] = item
@@ -437,9 +486,10 @@ ns.On("PLAYER_LOGIN", function()
         C_ChatInfo.RegisterAddonMessagePrefix("LOTRAIL")
     end
     again()
-    -- What Long Overdue has learned, now and every few minutes.
+    -- What Long Overdue and Pay Dirt have learned, now and every few minutes.
     local function borrow()
         ns.Safe(Trails.Borrow)
+        ns.Safe(Trails.BorrowPayDirt)
         C_Timer.After(300, borrow)
     end
     C_Timer.After(10, borrow)
