@@ -60,6 +60,10 @@ local function look()
                 put(send, info.itemID, info.hyperlink, info.stackCount or 1, bag, slot, 0)
                 by[(Items.Info(info.itemID).stack or 1) > 1 and info.itemID or info.hyperlink or info.itemID].recipe = recipe
             end
+        elseif mark == "auction" and ns.Cleanup.Try(info.itemID, info) then
+            local _, brings = ns.Cleanup.Try(info.itemID, info)
+            put(auction, info.itemID, info.hyperlink, info.stackCount or 1, bag, slot, brings or 0)
+            total = total + (brings or 0)
         elseif mark == "sell" then
             put(vendor, info.itemID, info.hyperlink, info.stackCount or 1, bag, slot, (Items.Info(info.itemID).price or 0) * (info.stackCount or 1), info.isBound)
         end
@@ -93,7 +97,10 @@ local GROUPS = {
         return Items.ShortMoney(e.cheapest), e.yours and "Yours costs " .. Items.ShortMoney(e.yours) or "Yours costs more" end },
     { "auction", "Put up for auction", function(e)
         local vendor, price = compare(e.id, e.link)
-        return Items.ShortMoney(e.value), ("Price %s, vendor %s"):format(price and each(e, price) or "?", Items.ShortMoney(vendor * e.count)) end },
+        local many = Prices.Crowd(e.link, e.count)
+        if many then return Items.ShortMoney(e.value), "Lots listed already, may not sell" end
+        if not price then return e.value > 0 and Items.ShortMoney(e.value) or "?", ("None listed now, vendor %s"):format(Items.ShortMoney(vendor * e.count)) end
+        return Items.ShortMoney(e.value), ("Price %s, vendor %s"):format(each(e, price), Items.ShortMoney(vendor * e.count)) end },
     { "bank", "Also, from your bank", function(e)
         local vendor, price = compare(e.id, e.link)
         return Items.ShortMoney(e.value), ("Price %s, vendor %s"):format(price and each(e, price) or "?", Items.ShortMoney(vendor * e.count)) end },
@@ -105,7 +112,7 @@ local GROUPS = {
         return e.value > 0 and Items.ShortMoney(e.value) or "", user and ((e.best.save and "Save them for " or "Good for ") .. "%s Enchanting %d"):format(user.me and "your" or user.name .. "'s", user.have)
             or "Materials are worth more than a sale" end, { 0.8, 0.55, 1 } },
     { "vendor", "Best to just vendor", function(e)
-        return Items.ShortMoney(e.value), (warning(e.id, e.link, e.count)) or (e.bound or not Prices.Sellable(e.id)) and "Can't be auctioned" or not Prices.Auction(e.link) and "No auction price seen" or "Not worth an auction" end, RED },
+        return Items.ShortMoney(e.value), (warning(e.id, e.link, e.count)) or (e.bound or not Prices.Sellable(e.id)) and "Can't be auctioned" or Prices.Missing(e.link) and "None listed at your last scan" or not Prices.Auction(e.link) and "No auction price seen" or "Not worth an auction" end, RED },
 }
 
 -- To the Sell tab, the same way as a right-click on it in your bags.

@@ -10,8 +10,8 @@ local BIND_QUEST = 4
 local FRESH_DAYS = 60        -- older auction prices say nothing
 local ROUGH_DAYS = 7         -- after this they are a rough estimate
 
-local asked = {}
-local function fresh() asked = {} ns.Fire("PACKRAT_KEEP") end
+local asked, versions = {}, nil
+local function fresh() asked, versions = {}, nil ns.Fire("PACKRAT_KEEP") end
 ns.On("AUCTION_HOUSE_CLOSED", fresh)
 ns.On("PACKRAT_SETTING", function(key) if key == "ownPrices" then fresh() end end)
 
@@ -81,6 +81,7 @@ local GEAR = { [WEAPON] = true, [ARMOR] = true }
 -- The game's own list would add and draw every page as well, which makes the scan stutter.
 local PAGES = { "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" }
 local hushed
+local LOTS = 30 -- so many of one thing listed are worth remembering
 local function hush(on)
     local list = AuctionHouseFrame and AuctionHouseFrame.BrowseResultsFrame
     if not list or not list.UnregisterEvent or (hushed or false) == on then return end
@@ -100,6 +101,9 @@ local function save()
             mine.usual[key] = math.floor(usual + (step - usual) / math.min(seen, 5) + 0.5) * DAYS + seen
         end
         mine.list[key] = price * DAYS + day % DAYS
+        local many = scan.many and scan.many[key] or 0
+        mine.many = mine.many or {}
+        mine.many[key] = many >= LOTS and many or nil
     end
     return mine, day
 end
@@ -154,8 +158,8 @@ local function nextPage()
     elseif not scan.whole then send()
     else
         local mine, day = save()
-        for key, packed in pairs(mine.list) do if (day - packed) % DAYS > KEEP_DAYS then mine.list[key], mine.usual[key] = nil, nil end end
-        mine.time, mine.count = time(), scan.n
+        for key, packed in pairs(mine.list) do if (day - packed) % DAYS > KEEP_DAYS then mine.list[key], mine.usual[key], (mine.many or {})[key] = nil, nil, nil end end
+        mine.time, mine.count, mine.full = time(), scan.n, time()
         finish("done")
     end
 end
@@ -167,6 +171,8 @@ local function take(results)
             local name = (key.itemSuffix or 0) ~= 0 and key.itemID .. ":" .. key.itemSuffix or key.itemID
             scan.n = scan.n + 1
             if not scan.found[name] or price < scan.found[name] then scan.found[name] = price end
+            scan.many = scan.many or {}
+            scan.many[name] = math.max(scan.many[name] or 0, result.totalQuantity or 0)
         end
     end
     if scan.whole then
@@ -480,6 +486,42 @@ function Prices.Auction(link, days)
     local price = auctionator("GetAuctionPriceByItemLink", link)
     local age = price and auctionator("GetAuctionAgeByItemLink", link)
     if price and price > 0 and age and age <= (days or FRESH_DAYS) then return price end
+end
+
+-- Nobody had one listed when the whole auction house was last read, this week: when that was.
+-- nil when there is a price, or when it is not known.
+function Prices.Missing(link)
+    if not link or Prices.Auction(link) or not Prices.Sellable(tonumber(tostring(link):match("item:(%d+)"))) then return nil end
+    local mine, when = not theirs() and own() or nil, nil
+    if mine then when = mine.full or mine.count and mine.time else when = theirs() and Prices.Scanned() end
+    return when and time() - when <= ROUGH_DAYS * DAY and when or nil
+end
+-- The cheapest of the other versions of it ("of the Bear", "of the Owl"), and how many versions have a price.
+function Prices.Versions(link)
+    local mine, id = not theirs() and own() or nil, tonumber(tostring(link):match("item:(%d+)"))
+    if not mine or not id then return nil end
+    if not versions then
+        versions = {}
+        for key, packed in pairs(mine.list) do
+            local base = type(key) == "string" and tonumber(key:match("^(%d+):"))
+            if base and (today() - packed) % DAYS <= ROUGH_DAYS then
+                local v, price = versions[base], math.floor(packed / DAYS)
+                if v then v[1], v[2] = math.min(v[1], price), v[2] + 1 else versions[base] = { price, 1 } end
+            end
+        end
+    end
+    local v = versions[id]
+    if v then return v[1], v[2] end
+end
+-- So many listed already that yours may not sell: how many; else nil.
+function Prices.Crowd(link, count)
+    local mine, key = not theirs() and own() or nil, keyOf(link or 0)
+    local many, packed = mine and mine.many and mine.many[key or 0], mine and mine.list[key or 0]
+    if not many or not packed or (today() - packed) % DAYS > 2 then return nil end
+    local stack = Items.Info(tonumber(tostring(key):match("^(%d+)")) or 0).stack or 1
+    local each = math.floor(packed / DAYS)
+    if stack <= 1 then return many end
+    if each <= 2 and many >= stack * 20 or many >= stack * 100 and many >= 10 * (count or 1) then return many end
 end
 
 -- The same by item number, for things you do not have in front of you.

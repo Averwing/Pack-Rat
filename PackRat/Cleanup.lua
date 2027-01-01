@@ -193,6 +193,13 @@ end
 
 -- For this many of it, the better of the auction house and a vendor: what to do, the
 -- words for it, its kind, and the same for what comes second.
+local NONE = "none were listed at your last scan, so it may not sell"
+-- Is the auction house full of it already?
+local function crowdRow(rows, link, count)
+    local many = ns.Prices.Crowd(link, count)
+    if many then rows[#rows + 1] = { "Lots listed already", ("%s, yours may not sell"):format(BreakUpLargeNumbers and BreakUpLargeNumbers(many) or many), "hint" } end
+    return rows
+end
 local function bestSale(id, info, count)
     local item = Items.Info(id)
     local bound = info and info.isBound or item.bind == 1 or item.bind == 4
@@ -205,6 +212,9 @@ local function bestSale(id, info, count)
             { "A vendor pays", pays > 0 and Items.ShortMoney(pays) .. ", less" or "nothing, no vendor buys it" }
     elseif brings and pays > 0 then
         return "vendor", "for " .. Items.ShortMoney(pays), "go", { "Why not auction it", brings > pays and "it brings hardly more" or "it pays no more" }
+    elseif can and ns.Prices.Missing("item:" .. id) then
+        if pays > 0 and (item.quality or 1) < 3 then return "vendor", "for " .. Items.ShortMoney(pays), "go", { "Why not auction it", NONE } end
+        return "auction", "nobody has one listed, so you set the price", "auction", { "A vendor pays", pays > 0 and Items.ShortMoney(pays) or "nothing, no vendor buys it" }
     elseif can and ns.Prices.HasAuctions() then
         return "check", "no price seen yet", "hint", { "A vendor pays", pays > 0 and Items.ShortMoney(pays) .. " if it doesn't sell" or "nothing, no vendor buys it" }
     elseif pays > 0 then return "vendor", "for " .. Items.ShortMoney(pays), "go" end
@@ -246,6 +256,7 @@ local function spentRows(id, info)
         if other then text = "Or " .. text:sub(1, 1):lower() .. text:sub(2) end
         rows[#rows + 1] = { text .. (what ~= "check" and count > 1 and " (" .. count .. ")" or ""), words, kind }
         if second then rows[#rows + 1] = second end
+        if what == "auction" then crowdRow(rows, "item:" .. id, count) end
     elseif not other then
         rows[1] = { "No use to you", "no vendor buys it, toss it if you need the room", "hint" }
     end
@@ -367,7 +378,7 @@ local function auctionRows(rows, lead, info, brings, vendor, age, brief)
     elseif age >= 2 then rows[#rows + 1] = { "Price seen", ("%d days ago"):format(age) } end
     local usual, seen = ns.Prices.Usual(info.hyperlink or info.itemID or 0)
     if usual and seen >= 3 then rows[#rows + 1] = { "It usually goes for", Items.ShortMoney(usual) .. (count > 1 and " each" or "") } end
-    return rows
+    return crowdRow(rows, info.hyperlink or info.itemID, count)
 end
 
 -- "Keep" is only half an answer: where it should go if you don't want it.
@@ -383,6 +394,9 @@ local function unwanted(rows, id, info)
     if brings and ns.Prices.BeatsVendor(brings - pays, pays) then
         add = { { lead, "auction it, about " .. Items.ShortMoney(brings), "auction" } }
         if pays > 0 then add[2] = { "A vendor pays", Items.ShortMoney(pays) } end
+    elseif tradable and not each and ns.Prices.Missing(info.hyperlink) then
+        add = { pays > 0 and { lead, "vendor it for " .. Items.ShortMoney(pays), "go" } or { lead, "try the auction house, you set the price", "auction" },
+            { "At auction", "none were listed at your last scan" } }
     elseif tradable and not each and ns.Prices.HasAuctions() and ns.Prices.Sellable(id) then
         add = { { lead, "check the auction house first", "hint" },
             { "To get its price", ns.Prices.HasAuctionator() and "run an Auctionator scan there" or "open it and Stash checks prices" } }
@@ -485,16 +499,33 @@ local function plainSale(id, info)
     if Items.IsKept(id) or forUse(id) or ns.db.hiddenItems[id] or ns.Recipes.Wanted(id, info.stackCount or 1) or not ns.Quests.Spare(id, info.stackCount or 1) then return nil end
     if TOOLS[id] or ns.Quests.FillsMine(id) or item.class == WEAPON and item.subclass == FISHING_POLE or ns.Upgrades.Of(info) or toLearn(id, info.hyperlink) or ns.Prices.Disenchant(info, false) then return nil end
     local each = ns.Prices.Auction(info.hyperlink)
-    if not each then
-        return (item.class == WEAPON or item.class == ARMOR) and (info.quality or 0) >= 2 and ns.Prices.HasAuctions() and "ask" or nil
-    end
     local count = math.max(info.stackCount or 1, (ns.Storage.Mine(id)))
+    if not each then
+        if item.class ~= WEAPON and item.class ~= ARMOR or (info.quality or 0) < 2 or not ns.Prices.HasAuctions() then return nil end
+        if not ns.Prices.Missing(info.hyperlink) then return "ask" end
+        -- Nobody has this one listed: what other versions of it go for decides. Without any, only
+        -- something rare is worth the deposit.
+        local other, kinds = ns.Prices.Versions(info.hyperlink)
+        if other then
+            local brings, vendor = ns.Prices.AfterCut(other), item.price
+            if ns.Prices.BeatsVendor(brings - vendor, vendor) then return "try", ("%d other %s listed from %s"):format(kinds, kinds == 1 and "version" or "versions", Items.ShortMoney(other)), brings end
+            return "sell", ("none listed, and others like it sell for only %s"):format(Items.ShortMoney(other))
+        end
+        if (info.quality or 0) >= 3 then return "try", "nobody has one listed, so you set the price" end
+        return "sell", NONE
+    end
     local vendor, brings = item.price * count, ns.Prices.AfterCut(each * count)
     local gain = brings - vendor
     if ns.Prices.BeatsVendor(gain, vendor) then return nil end
     if gain <= 0 then return "sell", "it pays no more after the cut" end
     if gain < ns.Get("auctionGain") then return "sell", ("only %s more, not worth the trouble"):format(Items.ShortMoney(gain)) end
     return "sell", ("%s more if it sells, but you can lose the %s deposit"):format(Items.ShortMoney(gain), Items.ShortMoney(ns.Prices.Deposit(vendor)))
+end
+
+-- Worth a try at the auction house though nobody has one listed: true, and about what it brings if known.
+function Cleanup.Try(id, info)
+    local sale, _, brings = plainSale(id, info)
+    return sale == "try", brings
 end
 
 -- What to take to a vendor, the most money first; and all of it together.
@@ -528,12 +559,27 @@ end
 -- The stacks worth auctioning, the most extra gold first; and all of it.
 function Cleanup.Auctions(limit)
     rank()
-    local out, total = {}, 0
-    for i, entry in ipairs(auctions) do
+    local all, by, total = {}, {}, 0
+    for _, entry in ipairs(auctions) do
         total = total + entry.value
-        if i <= limit then out[i] = entry end
+        -- Stacks of the same thing are one thing.
+        local same = (Items.Info(entry.id).stack or 1) > 1 and by[entry.id]
+        if same then same.count, same.value, same.gain = same.count + entry.count, same.value + entry.value, same.gain + entry.gain
+        else
+            local copy = {}
+            for k, v in pairs(entry) do copy[k] = v end
+            by[entry.id] = copy
+            all[#all + 1] = copy
+        end
     end
-    return out, total, #auctions
+    table.sort(all, function(a, b)
+        if a.gain ~= b.gain then return a.gain > b.gain end
+        if a.bag ~= b.bag then return a.bag < b.bag end
+        return a.slot < b.slot
+    end)
+    local out = {}
+    for i = 1, math.min(limit, #all) do out[i] = all[i] end
+    return out, total, #all
 end
 
 local function marksShow()
@@ -727,7 +773,7 @@ local function advise(id)
         if vendorPays(id) > 0 then
             local rows = { { "Sell it to a vendor" .. (count > 1 and " (" .. count .. ")" or ""), "for " .. Items.ShortMoney(vendorPays(id, count)), "go" }, why }
             if not info.isBound and (info.quality or 0) > 0 and ns.Get("auctionHint") and ns.Prices.HasAuctions() and ns.Prices.Sellable(id) and not ns.Prices.Auction(info.hyperlink) then
-                rows[3] = { "Or auction it", "no price yet, check the auction house" }
+                rows[3] = ns.Prices.Missing(info.hyperlink) and { "Why not auction it", NONE } or { "Or auction it", "no price yet, check the auction house" }
             end
             return rows
         end
@@ -753,7 +799,7 @@ local function advise(id)
         local all = (ns.Storage.Mine(id))
         if all > (info.stackCount or 1) and ns.Quests.Spare(id, all) then -- every stack in your bags
             local n = all / (info.stackCount or 1)
-            return auctionRows({}, "Auction it", { stackCount = all }, math.floor(brings * n), math.floor(vendor * n), age)
+            return auctionRows({}, "Auction it", { stackCount = all, hyperlink = info.hyperlink, itemID = id }, math.floor(brings * n), math.floor(vendor * n), age)
         end
         return auctionRows({}, "Auction it", info, brings, vendor, age)
     end
@@ -785,10 +831,15 @@ local function advise(id)
     if (outgrown(id) or ns.Quests.OtherClass(id) or smallBag(id)) and vendorPays(id) > 0 then
         return { { "Sell it to a vendor", "for " .. Items.ShortMoney(vendorPays(id, info.stackCount)), "go" } }
     end
-    local sale, why = plainSale(id, info)
+    local sale, why, brings = plainSale(id, info)
     if sale == "sell" then
         local all = math.max(info.stackCount or 1, (ns.Storage.Mine(id)))
         return { { "Sell it to a vendor" .. (all > 1 and " (" .. all .. ")" or ""), "for " .. Items.ShortMoney(vendorPays(id, all)), "go" }, { "Why not auction it", why } }
+    elseif sale == "try" then
+        local rows = { { "Auction it", brings and "about " .. Items.ShortMoney(brings) .. ", going by others like it" or "ask for a good bit more than a vendor pays", "auction" },
+            { "Why", why }, { "A vendor pays", Items.ShortMoney(vendorPays(id)) } }
+        rows.try = true
+        return rows
     elseif sale == "ask" then
         -- No auction price yet: still a clear next step, and how to get the price.
         local pays = Items.ShortMoney(vendorPays(id))
@@ -1055,7 +1106,7 @@ function Cleanup.Advice(id)
             if likely then rows[#rows + 1] = { "You'd likely get", likely } end
             -- Are the materials worth having for someone's Enchanting? If not, what is better.
             local money, user = Items.ShortMoney, amounts.user
-            local better = ("%s, for %s"):format(amounts.how, money(amounts.sale))
+            local better = rows.try and "the auction house" or ("%s, for %s"):format(amounts.how, money(amounts.sale))
             if user then
                 rows[#rows + 1] = { "For " .. (user.me and "your" or user.name .. "'s") .. " Enchanting", user.when == "later" and ("you could save them for skill %d"):format(user.limit or 0) or "they would help it level", "hint" }
                 if amounts.left then rows[#rows + 1] = { "But better", "sell it and buy them, you keep " .. money(amounts.left), "keep" } end
@@ -1198,7 +1249,9 @@ function Cleanup.Mark(bag, slot, info)
     if Cleanup.KeepWord(info.itemID, bag, slot) then return "keep" end
     if Cleanup.UseWord(info.itemID) then return "use" end
     if useless(info.itemID) then return "spare" end
-    if ns.Get("vendorHint") and plainSale(info.itemID, info) == "sell" and not useless(info.itemID) then return "sell" end
+    local sale = plainSale(info.itemID, info)
+    if sale == "sell" and ns.Get("vendorHint") and not useless(info.itemID) then return "sell" end
+    if sale == "try" and ns.Get("auctionHint") then return "auction" end
     if not Items.IsKept(info.itemID) and not ns.Quests.FillsMine(info.itemID) and not forUse(info.itemID) and not ns.Recipes.Wanted(info.itemID, info.stackCount or 1)
         and ns.Quests.Verdict(info.itemID) ~= "needed" and ns.Prices.VendorIsFine(info) then return "sell" end
 end
