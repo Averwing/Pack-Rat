@@ -300,8 +300,44 @@ for _, event in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "NEW_REC
 
 -- Is a material still of use at this skill? "now", "later" or nil. Second: until, or from which skill.
 local PER_LEVEL, BEHIND, AHEAD = 6, 60, 75
+-- Every Engineering recipe a material goes into, also those not learned yet: { { skill, item, name, schematic } }.
+local goesInto
+local function engineering(id)
+    if not goesInto then
+        goesInto = {}
+        for _, recipe in ipairs(ns.EngineerMakes or {}) do
+            for i = 5, #recipe do
+                goesInto[recipe[i]] = goesInto[recipe[i]] or {}
+                table.insert(goesInto[recipe[i]], recipe)
+            end
+        end
+    end
+    return goesInto[id]
+end
+local GIVES, HIGH = 45, 225 -- about how long a recipe gives points; from here most need a schematic
+-- What an engineer with this skill could still learn or level with. Recipes that need a
+-- schematic don't count before HIGH: you may never find it.
+local function ahead(id, have, char)
+    local learned = char and char.learned and char.learned[ENGINEER]
+    local now, later, list = nil, nil, {}
+    for _, recipe in ipairs(engineering(id) or {}) do
+        local from = recipe[1]
+        if (not recipe[4] or have >= HIGH) and not (learned and learned[recipe[3]]) then
+            if from <= have and have < math.min(from + GIVES, TOP) then now = math.max(now or 0, from + GIVES) list[#list + 1] = recipe
+            elseif from > have and from <= have + AHEAD then later = math.min(later or TOP, from) list[#list + 1] = recipe end
+        end
+    end
+    if now then return "now", math.min(now, TOP), list end
+    if later then return "later", later, list end
+    return nil, nil, list
+end
 local function fits(id, line, have, char)
     local known = char and char.uses and char.uses[line] and char.uses[line][id]
+    if line == ENGINEER and not (known and known > 0) and engineering(id) then
+        local when, limit = ahead(id, have, char)
+        if when then return when, limit end
+        if not (RANGES[id] and RANGES[id][line]) then return nil end
+    end
     if known then
         if known < 0 then return nil end
         return "now", nil, known
@@ -332,6 +368,7 @@ local function linesFor(id)
     if not next(lines) then
         for _, line in ipairs(METALS[id] and METAL or item.class == 7 and KIND_OF[item.subclass or 0] or {}) do lines[line] = true end
     end
+    if engineering(id) then lines[ENGINEER] = true end
     local out = {}
     for _, line in ipairs(KEEP_LINES) do if lines[line] then out[#out + 1] = line end end
     return out[1] and out or nil
@@ -416,6 +453,10 @@ function Recipes.Others(id)
         if have then
             local range = RANGES[id] and RANGES[id][line]
             local soon = range and have < range[1] or not range and (Items.Info(id).level or 0) * PER_LEVEL > have
+            if line == ENGINEER and not range and engineering(id) then
+                soon = false
+                for _, recipe in ipairs(engineering(id)) do soon = soon or recipe[1] > have end
+            end
             if soon then early = (name or TRADE[line]) .. " " .. have else past = (name or TRADE[line]) .. " " .. have end
         end
         if line ~= JEWEL and #names < 3 then names[#names + 1] = TRADE[line] end
@@ -563,6 +604,15 @@ function Recipes.MakesRows(id)
         rows[#rows + 1] = { "   ", what.raid and skills .. ", good for raids" or skills }
     end
     if #list > MADE_SHOWN then rows[#rows + 1] = { "   ", ("and %d more of your recipes"):format(#list - MADE_SHOWN) } end
+    -- Engineering you have not learned yet.
+    local have = ns.Get("keepMine") and skill(ENGINEER)
+    if have and engineering(id) then
+        local _, _, coming = ahead(id, have, ns.Storage.Char())
+        for i = 1, math.min(#coming, 3) do
+            rows[#rows + 1] = { i == 1 and "You could still make" or "   ", ("%s, %s %d"):format(coming[i][3], coming[i][1] > have and "from Engineering" or "Engineering", coming[i][1]) }
+        end
+        if #coming > 3 then rows[#rows + 1] = { "   ", ("and %d more"):format(#coming - 3) } end
+    end
     local want = soon(id)
     if want and not (list[1] and list[1].recipe.name == want[3]) then
         rows[#rows + 1] = { "For raids", "goes into " .. want[3] .. " at 300" }

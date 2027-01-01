@@ -59,12 +59,74 @@ local function outgrown(id)
     return made <= (UnitLevel("player") or 1) - FAR_BELOW and (BANDAGES[id] or plainFood(id)) and made or nil
 end
 
+-- Arrows, bullets and scopes are only for who can shoot: hunters, warriors and rogues.
+local PROJECTILE, ENGINEERING = 6, 202
+local SHOOTS = { HUNTER = true, WARRIOR = true, ROGUE = true }
+local SCOPES = { [4405] = true, [4406] = true, [4407] = true, [10546] = true, [10548] = true, [18283] = true }
+local SHOT = { [2] = "bows or crossbows", [3] = "guns" } -- by the kind of ammo
+local function shotWith(id) return SCOPES[id] and "bows or guns" or SHOT[Items.Info(id).subclass] or "it" end
+local function strayAmmo(id)
+    return (SCOPES[id] or Items.Info(id).class == PROJECTILE) and not SHOOTS[select(2, UnitClass("player")) or ""]
+end
+-- The best of your other characters on this realm and side that passes the test.
+local function alt(test)
+    local me, best = ns.Storage.Me(), nil
+    local realm = me and me:match("^Player%-(%d+)%-")
+    for who, char in pairs(ns.db.roster or {}) do
+        local level = char.level or 0
+        if who ~= me and level > 0 and not char.hidden and who:match("^Player%-(%d+)%-") == realm and ns.Storage.MySide(who)
+            and test(char, level) and (not best or level > best.level) then best = { who = who, level = level, char = char } end
+    end
+    return best
+end
+-- A hunter it is good for: now or within 3 levels, and not outgrown.
+local function hunterFor(id)
+    local need = Items.Info(id).reqLevel or 0
+    return alt(function(char, level) return char.class == "HUNTER" and need <= level + 3 and (SCOPES[id] or level <= need + 12) end)
+end
+
+-- Dynamite, bombs and gadgets that only an engineer can use: { need = skill, damage = average or nil }.
+local gadgets, WEAK = {}, 3 -- weak: less damage than three times your level
+local function gadget(id)
+    if gadgets[id] ~= nil then return gadgets[id] end
+    local item = Items.Info(id)
+    if not item.name then return nil end
+    if item.class ~= CONSUMABLE and not (item.class == TRADE_GOODS and (item.subclass == 2 or item.subclass == 3)) then gadgets[id] = false return false end
+    local data = C_TooltipInfo and C_TooltipInfo.GetHyperlink and C_TooltipInfo.GetHyperlink("item:" .. id)
+    if not data or not data.lines or #data.lines < 2 then return nil end -- still loading
+    local _, mine = ns.Recipes.Skill(ENGINEERING)
+    local need, damage
+    for _, line in ipairs(data.lines) do
+        local text = line.leftText
+        if text and not ns.Hidden(text) then
+            if text:find("Engineering", 1, true) or mine and text:find(mine, 1, true) then need = need or tonumber(text:match("%((%d+)%)%s*$")) end
+            local low, high = text:gsub("(%d)[,%.](%d%d%d)", "%1%2"):match("(%d+) to (%d+)[^%d]-damage")
+            if low then damage = damage or (low + high) / 2 end
+        end
+    end
+    gadgets[id] = need and { need = need, damage = damage } or false
+    return gadgets[id]
+end
+local function strong(g, level) return not g.damage or g.damage >= WEAK * level end
+-- Nothing for you: you lack the skill, or it is too weak by now.
+local function spent(id)
+    if strayAmmo(id) then return true end
+    local g = gadget(id)
+    if not g then return false end
+    return (ns.Recipes.Skill(ENGINEERING) or 0) < g.need or not strong(g, UnitLevel("player") or 1)
+end
+local function engineerFor(id)
+    local g = gadget(id)
+    return g and alt(function(char, level) return char.skills and (char.skills[ENGINEERING] or 0) >= g.need and strong(g, level) end) or nil
+end
+local function forAlt(id) if strayAmmo(id) then return hunterFor(id) end return engineerFor(id) end
+
 local function protected(item, id)
     local class, sub = item.class, item.subclass
     if ns.Get("keepTools") and (TOOLS[id] or class == PROFESSION or class == WEAPON and sub == FISHING_POLE) then return true end
     if ns.Get("keepSpellReagents") and class == MISC and sub == MISC_REAGENT then return true end
-    if ns.Get("keepConsumables") and class == CONSUMABLE and not outgrown(id) and not ns.Quests.OtherClass(id) then return true end
-    if ns.Get("keepTradeGoods") and (class == TRADE_GOODS or class == REAGENT or item.reagent) then return true end
+    if ns.Get("keepConsumables") and class == CONSUMABLE and not outgrown(id) and not ns.Quests.OtherClass(id) and not spent(id) then return true end
+    if ns.Get("keepTradeGoods") and not spent(id) and (class == TRADE_GOODS or class == REAGENT or item.reagent) then return true end
     if ns.Get("keepRecipes") and class == RECIPE then return true end
     return ns.Get("keepEquipment") and (class == WEAPON or class == ARMOR)
 end
@@ -79,7 +141,7 @@ local function forUse(id)
     if Items.IsKey(id) or ns.Quests.Guarded(id) then return true end
     if ns.Recipes.Stone(id) then return true end -- your own weapon stones
     if ns.Recipes.ForRaid(id) then return true end
-    if item.quality == 0 or outgrown(id) or ns.Quests.IsCrate(id) or ns.Quests.OtherClass(id) then return false end
+    if item.quality == 0 or outgrown(id) or ns.Quests.IsCrate(id) or ns.Quests.OtherClass(id) or spent(id) then return false end
     if ns.Get("keepSpellReagents") and class == MISC and sub == MISC_REAGENT then return true end
     return ns.Get("keepConsumables")
         and (class == CONSUMABLE or class == TRADE_GOODS and (sub == EXPLOSIVES or sub == DEVICES)) or false
@@ -129,8 +191,93 @@ local function withSummons(id, rows)
     return rows
 end
 
+-- For this many of it, the better of the auction house and a vendor: what to do, the
+-- words for it, its kind, and the same for what comes second.
+local function bestSale(id, info, count)
+    local item = Items.Info(id)
+    local bound = info and info.isBound or item.bind == 1 or item.bind == 4
+    local pays = (item.price or 0) * count
+    local can = not bound and ns.Get("auctionHint") and ns.Prices.Sellable(id)
+    local each = can and ns.Prices.AuctionID(id)
+    local brings = each and ns.Prices.AfterCut(each * count)
+    if brings and brings > 0 and (pays == 0 or ns.Prices.BeatsVendor(brings - pays, pays)) then
+        return "auction", "about " .. Items.ShortMoney(brings) .. (brings < ns.Get("auctionGain") and ", not much" or " after the cut"), "auction",
+            { "A vendor pays", pays > 0 and Items.ShortMoney(pays) .. ", less" or "nothing, no vendor buys it" }
+    elseif brings and pays > 0 then
+        return "vendor", "for " .. Items.ShortMoney(pays), "go", { "Why not auction it", brings > pays and "it brings hardly more" or "it pays no more" }
+    elseif can and ns.Prices.HasAuctions() then
+        return "check", "no price seen yet", "hint", { "A vendor pays", pays > 0 and Items.ShortMoney(pays) .. " if it doesn't sell" or "nothing, no vendor buys it" }
+    elseif pays > 0 then return "vendor", "for " .. Items.ShortMoney(pays), "go" end
+end
+local DO = { auction = "Auction it", vendor = "Sell it to a vendor", check = "Check the auction house first" }
+local WILL = { auction = "auction, %s", vendor = "vendor, %s", check = "check the auction house first" }
+
+-- Made by your own Engineering: is there any point in making more?
+local function moreRow(rows, id)
+    local me = ns.db.roster and ns.db.roster[ns.Storage.Me() or ""]
+    for _, recipe in ipairs(me and me.books and me.books[ENGINEERING] or {}) do
+        if recipe.out == id and recipe.diff then
+            rows[#rows + 1] = { "Make more?", recipe.diff >= 3 and "no, it gives no more skill points" or "yes, it still levels Engineering" }
+            break
+        end
+    end
+    return rows
+end
+local function held(id, info)
+    local bags, bank = ns.Storage.Mine(id)
+    return math.max(info and info.stackCount or 1, bags + bank)
+end
+
+-- Ammo, scopes and gadgets that are nothing for you: a character of yours who can use it
+-- first, then whichever pays more.
+local function spentRows(id, info)
+    if not spent(id) or Items.IsKept(id) then return nil end
+    local item, rows, count = Items.Info(id), {}, held(id, info)
+    local bound = info and info.isBound or item.bind == 1 or item.bind == 4
+    local other = not bound and forAlt(id)
+    local stray = strayAmmo(id)
+    if other then
+        rows[1] = { "Mail it to " .. ns.Storage.ColoredName(other.who), stray and ("your level %d hunter can use it"):format(other.level)
+            or ("level %d, Engineering %d"):format(other.level, other.char.skills[ENGINEERING]), "hint" }
+    end
+    local what, words, kind, second = bestSale(id, info, count)
+    if what then
+        local text = DO[what]
+        if other then text = "Or " .. text:sub(1, 1):lower() .. text:sub(2) end
+        rows[#rows + 1] = { text .. (what ~= "check" and count > 1 and " (" .. count .. ")" or ""), words, kind }
+        if second then rows[#rows + 1] = second end
+    elseif not other then
+        rows[1] = { "No use to you", "no vendor buys it, toss it if you need the room", "hint" }
+    end
+    local me = (UnitClass("player") or "character"):lower()
+    if stray then rows[#rows + 1] = { "Why", ("your %s can't use %s"):format(me, shotWith(id)) }
+    else
+        local g, have = gadget(id), ns.Recipes.Skill(ENGINEERING)
+        rows[#rows + 1] = { "Why", (have or 0) < g.need and ("it needs Engineering %d, %s"):format(g.need, have and "yours is " .. have or "your " .. me .. " has none")
+            or ("about %d damage is too weak at level %d"):format(g.damage, UnitLevel("player") or 1) }
+    end
+    return moreRow(rows, id)
+end
+
+-- Gadgets you can use: keep some, and what to do with the others.
+local SOME = 10
+local function gadgetRows(id, info)
+    local g = gadget(id)
+    if not g or spent(id) then return nil end
+    local count = held(id, info)
+    local over = count > SOME
+    local rows = { { over and "Keep " .. SOME .. " of them" or "Keep to use", g.damage and ("about %d damage, good at your level"):format(g.damage) or "you have the skill for it", "keep" } }
+    local what, words, _, second = bestSale(id, info, over and count - SOME or count)
+    if what then
+        rows[2] = { over and ("The other %d"):format(count - SOME) or "If you don't want it", WILL[what]:format(words) }
+        if second then rows[3] = second end
+    end
+    return moreRow(rows, id)
+end
+
 local function suggestible(bag, slot, info)
     local id = info.itemID
+    if spent(id) and forAlt(id) then return false end -- someone of yours can use it
     local item = Items.Info(id)
     local questInfo = C_Container.GetContainerItemQuestInfo and C_Container.GetContainerItemQuestInfo(bag, slot)
     local isQuestItem = questInfo and (questInfo.isQuestItem or questInfo.questID) and true or false
@@ -140,7 +287,7 @@ local function suggestible(bag, slot, info)
     if ns.Quests.FillsMine(id) or forUse(id) or ns.Upgrades.Of(info) or toLearn(id, info.hyperlink) or ns.Quests.IsLibram(id) or ns.Recipes.Wanted(id, info.stackCount or 1) or ns.Quests.Reputation(id) then return false end
     local quality = info.quality or item.quality
     if not quality or quality > ns.Get("cleanupMaxQuality") then return false end
-    if Items.IsKept(id) or NEVER[item.class] or info.isLocked then return false end
+    if Items.IsKept(id) or NEVER[item.class] and not strayAmmo(id) or info.isLocked then return false end
     if isQuestItem then return false end
     -- Items no vendor wants (Hearthstone, special items) are not trash.
     if not item.price or (item.price == 0 and quality > 0) then return false end
@@ -203,6 +350,7 @@ end
 -- taken: how many of it are already spoken for by other stacks.
 local function auctionable(bag, slot, info, taken)
     local id = info.itemID
+    if Items.Info(id).class == PROJECTILE and not strayAmmo(id) or spent(id) and forAlt(id) then return nil end -- you or another of yours can use it
     if ns.Quests.FillsMine(id) or forUse(id) or ns.Upgrades.Of(info) or toLearn(id, info.hyperlink) or ns.Quests.IsLibram(id) or ns.Recipes.Wanted(id, info.stackCount or 1, taken) or ns.Quests.Reputation(id) then return nil end
     if ns.Quests.CanFill(id) or Items.IsKept(id) or inSet(bag, slot) or not ns.Quests.Spare(id, (info.stackCount or 1) + (taken or 0)) then return nil end
     return ns.Prices.WorthAuction(info)
@@ -478,7 +626,7 @@ local function advise(id)
         if useless(id) then return withSummons(id, { { "Get rid of it", "you finished " .. quest, "go" } }) end
         if verdict == "needed" then return ns.Quests.Clue(id) or ns.Quests.Book(id) or ns.Quests.Parts(id, withSummons(id, { { "Keep", "needed for " .. quest, "keep" } })) end
         if Items.IsKey(id) then return ns.Quests.Key(id) end
-        return not verdict and lastWord(id, Items.Info(id), true) or nil
+        return not verdict and (spentRows(id) or gadgetRows(id) or lastWord(id, Items.Info(id), true)) or nil
     end
     local info, item = C_Container.GetContainerItemInfo(bag, slot), Items.Info(id)
     local member, sets = inSet(bag, slot)
@@ -542,6 +690,8 @@ local function advise(id)
         local brings, vendor, age = ns.Prices.WorthAuction(info)
         return brings and auctionRows(rows, "Or auction it", info, brings, vendor, age) or rows
     end
+    local nothing = spentRows(id, info)
+    if nothing then return nothing end
     local stones = ns.Recipes.StoneRows(id)
     if stones then return stones[1][3] == "keep" and unwanted(stones, id, info) or stones end
     local crafts = ns.Recipes.UseRows(id)
@@ -558,6 +708,8 @@ local function advise(id)
         end
         return brings and auctionRows(crafts, "Or auction it", info, brings, vendor, age) or crafts
     end
+    local own = gadgetRows(id, info)
+    if own then return own end
     local fits, stat, spec = ns.Buffs.Of(id)
     local keep = fits == "good" and { "Keep", ("%s helps your %s"):format(stat, spec), "keep" }
         or fits == "some" and { "Keep if you like", ("%s is a small help for %s"):format(stat, spec), "keep" }

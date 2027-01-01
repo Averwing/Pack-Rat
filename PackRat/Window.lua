@@ -882,9 +882,8 @@ local function draw()
     scroll:Fit(math.max(height, 1))
     if reveal then scroll.bar:SetValue(litY or 0) reveal = nil end
     -- He stands under the list and the window, as wide as both.
-    pet:ClearAllPoints()
     local left = ns.Get("showRoster") and 256 or 0
-    pet:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", -left, 0)
+    pet:Under(frame, -left, 0)
     pet:Plank(frame:GetWidth() + left)
     pet:Say(ns.Mascot.Remark(view, character == EVERYONE, view == "guild" and guild or place, mine(), character))
 end

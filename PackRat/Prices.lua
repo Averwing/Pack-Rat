@@ -432,7 +432,7 @@ function Prices.HasAuctions() return installed() or own() ~= nil end
 -- time you were there counts; until then, holiday things and the like that no
 -- vendor buys are left alone.
 local REFUSED = { [21213] = true } -- Preserved Holly
-local TRADED = { [3] = true, [7] = true, [9] = true } -- gems, materials and recipes may have no vendor price
+local TRADED = { [3] = true, [6] = true, [7] = true, [9] = true } -- gems, ammo, materials and recipes may have no vendor price
 function Prices.Sellable(id)
     if not id then return true end
     if REFUSED[id] then return false end

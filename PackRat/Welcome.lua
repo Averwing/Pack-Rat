@@ -119,7 +119,7 @@ local function create()
     pet:SetSize(480, 90)
     pet.scrap:SetWidth(400)
     pet.line:SetWidth(370)
-    pet:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", -14, -12)
+    pet:Under(frame, -14, -12)
 end
 
 function Welcome.Show()

@@ -107,6 +107,7 @@ local PAGES = {
         { "minimap", "Show the minimap button" },
         { "miniBag", "Keep other addons' minimap buttons in it" },
         { "mascot", "Show Stash, the pack rat" },
+        { "holidays", "Stash dresses up on holidays" },
         { "spotted", "Tell me what's useful to me in the banks" },
         { "broom", "Sort button: right-click locks slots" },
         { "sortQuests", "Sort quest items to the front, finished ones first" },

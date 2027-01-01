@@ -43,6 +43,73 @@ end
 local EMBLEMS, EMBLEM, IN_ROW = "Interface\\GuildFrame\\GuildEmblemsLG_01", 1 / 16, 16
 local PLAIN, PLAIN_TRIM = { 0.62, 0.17, 0.11 }, { 0.9, 0.75, 0.4 } -- no tabard designed yet: the red of his scarf
 
+-- On holidays he wears something for it and has other things to say, and the day after he is
+-- himself again. Textures/Holiday.tga: cells of 128, 4 in a row, in this order.
+local PARTY = "Interface\\AddOns\\" .. ADDON .. "\\Textures\\Holiday"
+local HATS = { newyear = 0, lunar = 1, love = 2, noble = 3, midsummer = 4, harvest = 5, hallow = 6, winter = 7 }
+local LUNAR = { [2027] = { 2, 6 }, [2028] = { 1, 26 }, [2029] = { 2, 13 }, [2030] = { 2, 3 }, [2031] = { 1, 23 }, [2032] = { 2, 11 },
+    [2033] = { 1, 31 }, [2034] = { 2, 19 }, [2035] = { 2, 8 }, [2036] = { 1, 28 }, [2037] = { 2, 15 }, [2038] = { 2, 4 } } -- Chinese New Year
+local function easter(y)
+    local a, b, c = y % 19, math.floor(y / 100), y % 100
+    local h = (19 * a + b - math.floor(b / 4) - math.floor((b - math.floor((b + 8) / 25) + 1) / 3) + 15) % 30
+    local l = (32 + 2 * (b % 4) + 2 * math.floor(c / 4) - h - c % 4) % 7
+    local m = h + l - 7 * math.floor((a + 11 * h + 22 * l) / 451) + 114
+    return math.floor(m / 31), m % 31 + 1
+end
+local function dayOfYear(y, month, day)
+    if month > 2 then day = day - ((y % 4 == 0 and (y % 100 ~= 0 or y % 400 == 0)) and 1 or 2) end
+    return day + math.floor((367 * month - 362) / 12)
+end
+-- The same days every year: first and last day, as month * 100 + day.
+local FIXED = { { 1231, 1231, "newyear" }, { 101, 102, "newyear" }, { 211, 215, "love" }, { 621, 704, "midsummer" },
+    { 922, 928, "harvest" }, { 1018, 1031, "hallow" }, { 1215, 1230, "winter" } }
+-- Which holiday it is, if any, and the year it is about.
+function Mascot.Holiday(now)
+    if not ns.Get("holidays") then return end
+    local d = date("*t", now or time())
+    local function since(month, day) return dayOfYear(d.year, d.month, d.day) - dayOfYear(d.year, month, day) end
+    local moon = LUNAR[d.year] and since(unpack(LUNAR[d.year]))
+    if moon and math.abs(moon) <= 1 then return "lunar", d.year end -- Valentine's can be the same week
+    for _, h in ipairs(FIXED) do
+        local today = d.month * 100 + d.day
+        if today >= h[1] and today <= h[2] then return h[3], d.month == 12 and h[3] == "newyear" and d.year + 1 or d.year end
+    end
+    if moon and moon >= -4 and moon <= 9 then return "lunar", d.year end
+    local egg = since(easter(d.year))
+    if egg >= -2 and egg <= 7 then return "noble", d.year end
+end
+-- How much lower he stands under a window, so that his hat leaves the words above him readable.
+local TALL = { newyear = 34, lunar = 8, love = 20, noble = 30, midsummer = 24, harvest = 4, hallow = 28, winter = 10 }
+-- Top of his head in the drawing of each pose, and how big the head is.
+local HEADS = { bank = { 100, 12.4, 0.82 }, bags = { 98, 53.2, 0.84 }, rolls = { 86, 30, 1 }, find = { 100, 30, 1 }, drop = { 84, 36, 1 },
+    lock = { 100, 30, 1 }, quest = { 100, 30, 1 }, sleep = { 72.7, 54.3, 0.78 }, guild = { 100, 30, 1 } }
+local FAMILY = { { 100, 15.8, 0.66 }, { 56, 80, 0.6 }, { 148, 80, 0.6 } }
+local function dress(suit, art, parent, pose)
+    local hat = HATS[Mascot.Holiday() or ""]
+    local heads = not hat and {} or pose == "everyone" and FAMILY or { HEADS[pose] or HEADS.bank }
+    suit.hats, suit.worn = suit.hats or {}, #heads
+    for n, head in ipairs(heads) do
+        local t = suit.hats[n]
+        if not t then
+            t = parent:CreateTexture(nil, "OVERLAY", nil, 4)
+            t:SetTexture(PARTY)
+            W.Smooth(t)
+            suit.hats[n] = t
+        end
+        local wide = art:GetWidth()
+        local x, y, size -- in parts of the picture
+        if STALLS[pose] then x, y, size = 0.489, 0.267, 0.3
+        else x, y, size = (1 + 168 * (head[1] + 8) / 216) / 170, (1 + 168 * (head[2] + 8) / 216) / 170, head[3] * 120 * 168 / 216 / 170 end
+        t:SetSize(wide * size, wide * size)
+        t:ClearAllPoints()
+        -- The head's top is 88 of 120 down in the picture of the hat.
+        t:SetPoint("CENTER", art, "TOPLEFT", wide * x, -wide * (y - size * (88 / 120 - 0.5)))
+        t:SetTexCoord(hat % 4 / 4, hat % 4 / 4 + 0.25, math.floor(hat / 4) / 2, math.floor(hat / 4) / 2 + 0.5)
+        t:Show()
+    end
+    for n = #heads + 1, #suit.hats do suit.hats[n]:Hide() end
+end
+
 local suits = {} -- [picture of him] = { cloth, trim, emblems, pose, parent }
 local function wear(art, parent, pose)
     local suit = suits[art]
@@ -54,6 +121,7 @@ local function wear(art, parent, pose)
     if STALLS[pose] then pose = on and ns.GuildTools.Allowed() and "guildstall" or "stall" end
     suit.pose = pose
     suit.on = on
+    dress(suit, art, parent, pose)
     if not on then
         if STALLS[pose] then stall(art, 0) else crop(art, SHEET, 512, 3, POSES[pose] or POSES.bank) end
         if suit.cloth then suit.cloth:Hide() suit.trim:Hide() end
@@ -106,21 +174,31 @@ end
 Mascot.Suits = suits
 local function hideSuit(art, hide)
     local suit = suits[art]
+    for n, hat in ipairs(suit and suit.hats or {}) do hat:SetShown(not hide and n <= suit.worn) end
     if not suit or not suit.on then return end
     suit.cloth:SetShown(not hide)
     suit.trim:SetShown(not hide)
     for n, emblem in ipairs(suit.emblems) do emblem:SetShown(not hide and n <= #(SPOTS[suit.pose] or {})) end
 end
 -- Joined or left a guild, or it has a new tabard.
+local all = {}
 local changeAll = ns.Debounce(0.2, function()
+    for _, m in ipairs(all) do m:Duck() end
     for art, suit in pairs(suits) do
         wear(art, suit.parent, suit.pose)
         if not art:IsShown() then hideSuit(art, true) end
     end
 end)
 for _, event in ipairs({ "PLAYER_GUILD_UPDATE", "GUILDTABARD_UPDATE", "GUILD_RANKS_UPDATE" }) do ns.On(event, changeAll) end
+-- Midnight can pass while you play.
+local today
+ns.Every(60, function()
+    if not ns.db then return end
+    local holiday = Mascot.Holiday() or false
+    if today ~= nil and today ~= holiday then Mascot.Fresh() changeAll() end
+    today = holiday
+end)
 
-local all = {}
 -- With a board to speak from. Hangs from the given corner of a window.
 function Mascot.Stand(parent)
     local m = CreateFrame("Frame", nil, parent)
@@ -157,7 +235,19 @@ function Mascot.Stand(parent)
         self.line:SetWidth(width - 180)
         self.line:SetJustifyV("MIDDLE")
     end
+    -- He hangs under a window.
+    function m:Under(window, x, y)
+        self.under = { window, x, y }
+        self:Duck()
+    end
+    function m:Duck()
+        if not self.under then return end
+        local window, x, y = unpack(self.under)
+        self:ClearAllPoints()
+        self:SetPoint("TOPLEFT", window, "BOTTOMLEFT", x, y - (TALL[Mascot.Holiday() or ""] or 0))
+    end
     function m:Say(pose, line)
+        self:Duck()
         self:SetShown(ns.Get("mascot"))
         wear(self.art, top, pose)
         self.pose = pose
@@ -287,9 +377,48 @@ local CHATTER = {
         "Need something from %s? Have a look." },
     tidy = { "Looks tidy! Nothing in here to sell or get rid of.", "Nothing to toss. My paws can rest.", "All good stuff in here. I'd keep it all." },
 }
+-- On a holiday he says these instead. First the greeting, which also goes before what he says about other things.
+local PARTIES = {
+    newyear = { "Happy New Year!", "Happy %d! New year, tidy bags.", "My resolution: keep less junk. Starting tomorrow.", "Happy New Year! May every roll be a 100.",
+        "I counted down from ten. Then I counted your coins.", "New year, same cheese. Lovely.", "Happy New Year! Everything from last year is still here." },
+    lunar = { "Happy Chinese New Year!", "Happy Chinese New Year! It's the year of the %s.", "The rat came first in the great race. Just saying.",
+        "Red is lucky. So is a full bank.", "Lanterns up, bags tidy. Good luck to us all!", "May your bags be full and your repair bills small.",
+        "Happy Lunar Festival! Honor the elders, mind the fireworks." },
+    love = { "Happy Valentine's!", "Love is in the air. Or is that cheese?", "I love every single thing in here.", "Roses are nice. Have you tried hoarding?",
+        "My heart's as full as your bank.", "I kept you something sweet. I ate it. Sorry." },
+    noble = { "Happy Noblegarden!", "I hid the eggs. I forgot where.", "These ears are new. Do they suit me?", "Found an egg! No, that's a potion.",
+        "Spring cleaning! I'll hold the chocolate.", "All my eggs in one bank." },
+    midsummer = { "Happy Midsummer!", "My hat is on fire. It's meant to be.", "Dance round the fire, then sort your bags.", "Warm nights, full bags. Perfect.",
+        "Mind the flames near the cloth, please.", "Honor the fire! From over there." },
+    harvest = { "Happy harvest!", "A good harvest! The pantry's filling up.", "Apples, bread, cheese. Mostly cheese.", "We reap what we loot.",
+        "Time to stock up for winter.", "Thank you for another year of good finds." },
+    hallow = { "Happy Hallow's End!", "Boo! Did I scare you? I scared me.", "Trick or treat! I take cheese.", "The only thing haunting this bank is me.",
+        "Something rustled in your bags. Oh, it was me.", "I'm a witch. I made the junk vanish. Almost." },
+    winter = { "Merry Winter Veil!", "I checked the list twice. It's all here.", "Snow outside, treasure inside.", "I wrapped it all up, then unwrapped it again.",
+        "Cookies for Greatfather Winter. I only had one.", "All I want is one more bag slot.", "Merry Winter Veil! No peeking at the presents." },
+}
+local ANIMALS = { [0] = "rat", "ox", "tiger", "rabbit", "dragon", "snake", "horse", "goat", "monkey", "rooster", "dog", "pig" }
+Mascot.Parties = PARTIES
+local function greeting()
+    local lines = PARTIES[Mascot.Holiday() or ""]
+    return lines and lines[1] .. " " or ""
+end
+local MERRY = { raids = true, rolls = true, guild = true, everyone = true, bank = true }
 local picked, lastPick = {}, {}
 function Mascot.Fresh() picked = {} end
 local function chat(kind, key)
+    local holiday, year = Mascot.Holiday()
+    if holiday and MERRY[kind] then
+        local lines = PARTIES[holiday]
+        local pick = picked[kind .. holiday]
+        if not pick then
+            pick = math.random(2, #lines)
+            if pick == lastPick[holiday] then pick = pick % #lines + 1 end
+            pick = math.max(pick, 2)
+            picked[kind .. holiday], lastPick[holiday] = pick, pick
+        end
+        return (lines[pick]:gsub("%%d", year):gsub("%%s", ANIMALS[(year - 4) % 12]))
+    end
     key = kind .. (key or "")
     if not picked[key] then
         local n = #CHATTER[kind]
@@ -300,7 +429,7 @@ local function chat(kind, key)
     return CHATTER[kind][picked[key]]
 end
 
-function Mascot.Tidy() return chat("tidy") end
+function Mascot.Tidy() return greeting() .. chat("tidy") end
 
 -- What he does and says on each page of the main window: first what is worth
 -- knowing, else some chatter.
@@ -332,12 +461,13 @@ function Mascot.Remark(view, everyone, place, mine, who)
     end
     if not mine then
         local char = ns.Storage.Char(who)
-        return "bags", (chat("alt", who):gsub("%%s", function() return char and char.name or "Someone" end))
+        return "bags", greeting() .. (chat("alt", who):gsub("%%s", function() return char and char.name or "Someone" end))
     end
     return "bank", chat("bank")
 end
 
 ns.On("PACKRAT_SETTING", function(key)
+    if key == "holidays" then Mascot.Fresh() changeAll() end
     if key == "mascot" then for _, m in ipairs(all) do m:SetShown(ns.Get("mascot")) end dressSoon() end
 end)
 
@@ -348,7 +478,7 @@ local crier, scanning, under
 local FRESH, OLD = 12 * 3600, 7 * 86400 -- seconds a scan counts as new, and after which he asks for another
 local function worthIt()
     local list, total, count = ns.Cleanup.Auctions(SHOWN)
-    if count == 0 then return "Nothing in your bags is worth auctioning right now." end
+    if count == 0 then return greeting() .. "Nothing in your bags is worth auctioning right now." end
     return ("%d %s in your bags %s worth auctioning, about %s. See the What to sell tab."):format(count, count == 1 and "thing" or "things", count == 1 and "is" or "are", Items.ShortMoney(total))
 end
 local function cry(pose, line)

@@ -352,7 +352,7 @@ local function create()
     W.Junk(frame, { { "candle", "TOPRIGHT", -70, 45, 0.8 }, { "matches", "TOPRIGHT", -126, 31, 0.75, -4 },
         { "pile", "BOTTOMRIGHT", -60, 3, 0.9 }, { "red", "BOTTOMRIGHT", -124, -12, 0.75, 15 } })
     pet = ns.Mascot.Stand(frame)
-    pet:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", -14, -12)
+    pet:Under(frame, -14, -12)
 
     box = W.Search("PackRatFindBox", frame, 330, "What are you looking for?")
     box:SetPoint("TOPLEFT", 14, -40)

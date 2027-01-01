@@ -108,6 +108,7 @@ ns.defaults = {
     windowScale = 100,
     textSize = 100,
     mascot = true,
+    holidays = true, -- he dresses up for them
     showRoster = true,
     ownBags = false,             -- your own page in the window has your bags too
     rosterSort = "name",
