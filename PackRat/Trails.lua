@@ -307,6 +307,16 @@ function Trails.Route(continent, north, west, toNorth, toWest)
     return route
 end
 
+-- For Ear Licker, to lead you to a customer or helper: the learned way, as { { north, west }, ... }
+-- in yards, or nil. A fresh list each time, so nothing of ours can be changed by accident.
+PackRatAPI = PackRatAPI or {}
+function PackRatAPI.WalkPath(continent, north, west, toNorth, toWest)
+    if not ns.db then return nil end
+    local list = {}
+    for i, turn in ipairs(Trails.Route(continent, north, west, toNorth, toWest) or {}) do list[i] = { turn[1], turn[2] } end
+    return #list > 1 and list or nil
+end
+
 -- Someone asked what Pack Rats know (see Learned): a few messages of older routes.
 function Trails.Asked() owed = 6 end
 

@@ -395,10 +395,18 @@ end
 function Places.Offered() return offer and offer.spot end
 
 -- Ear Licker's compass comes first: while it is up, this one steps out of sight. Only the
--- panel is hidden; where you are heading is kept, and the map and minimap paths stay.
+-- panel is hidden; where you are heading is kept, and so is the path on the world map.
 function Places.Covered()
     local theirs = rawget(_G, "EarLickerFinder") -- may load after Pack Rat, or not at all
     return theirs and theirs.IsShown and theirs:IsShown() and true or false
+end
+
+-- Ear Licker draws its own path on the minimap to a customer or helper. One path at a time.
+function Places.TheirPath()
+    local theirs = rawget(_G, "EarLickerAPI")
+    if type(theirs) ~= "table" or type(theirs.Guiding) ~= "function" then return false end
+    local ok, guiding = pcall(theirs.Guiding)
+    return ok and guiding and true or false
 end
 
 function Places.Cover()
@@ -456,6 +464,10 @@ local mini, miniWait, miniAge, miniList, miniFor = CreateFrame("Frame"), 0, 0, n
 function Places.Mini(elapsed)
     if not tracked then
         miniList, miniFor = nil, nil
+        if ns.MapPath.miniDots + ns.MapPath.miniLines > 0 then ns.MapPath.DrawMini(nil) end
+        return
+    end
+    if Places.TheirPath() then
         if ns.MapPath.miniDots + ns.MapPath.miniLines > 0 then ns.MapPath.DrawMini(nil) end
         return
     end

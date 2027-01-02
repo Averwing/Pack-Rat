@@ -1,8 +1,8 @@
 # Pack Rat - Changelog
 
-## Pack Rat v1.3.8
+## Pack Rat v1.3.9
 
-### Fixed
+### Changed
 
-- Pack Rat no longer forgets that something can be auctioned. If the game said no just once, it used to stop offering the auction house for that item and could tell you to toss it.
-- This covers every bullet, shell and arrow an engineer makes, and anything else you sell.
+- Pack Rat now works with Ear Licker Services 1.6.2. While Ear Licker leads you to a customer or helper, Pack Rat's path on the minimap steps aside, so you only see one. It comes back when you arrive.
+- Ear Licker can use the walking ways Pack Rat has learned to lead you around walls and hills.
