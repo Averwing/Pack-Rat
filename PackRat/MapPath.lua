@@ -71,8 +71,13 @@ local DOCKS = {
     stormwind = { map = 1453, x = 21.8, y = 56.8, name = "Stormwind Harbor" },
     auber_teld = { map = 1439, x = 33.3, y = 39.8, name = "Auberdine" },
     ruttheran = { map = 1438, x = 54.8, y = 97.2, name = "Rut'theran Village" },
+    -- The Skyborne's two skydocks, on Zephras Isle, and where their skyboats land.
+    valanaar_e = { map = 2521, x = 65.8, y = 83.8, name = "Valanaar" },
+    valanaar_w = { map = 2521, x = 57.7, y = 81.0, name = "Valanaar" },
+    dalaran = { map = 1416, x = 12.8, y = 51.2, name = "Dalaran" },
+    skywatcher = { map = 1412, x = 34.3, y = 26.1, name = "Skywatcher Plateau" },
 }
--- from, to, kind, which side may ride (both when not said), one way only
+-- from, to, kind, which side may ride (both when not said), one way only, whose dock it is
 local LINES = {
     { "org_uc", "uc_org", "zeppelin", "Horde" },
     { "org_gg", "gg_org", "zeppelin", "Horde" },
@@ -89,8 +94,12 @@ local LINES = {
     { "menethil_n", "auber_loop", "boat", "Alliance", true },
     { "southshore", "menethil_n", "boat", "Alliance", true },
     { "auber_loop", "southshore", "boat", "Alliance", true },
+    -- Anyone may ride either skyboat, but each lands in one side's country.
+    { "valanaar_e", "dalaran", "skyboat", nil, nil, "Alliance" },
+    { "valanaar_w", "skywatcher", "skyboat", nil, nil, "Horde" },
 }
 local RIDE = 2000 -- what waiting and riding is worth, in yards of travel
+local STRANGE = 3000 -- extra for a skyboat to the other side's country
 local FLY, FLY_SPEED = 900, 0.4 -- the fuss of taking off, then this much of a yard per yard
 -- Flight masters: map, x, y, who may use it, name. From foreverwowmap.com.
 local MASTERS = {
@@ -161,7 +170,14 @@ local MASTERS = {
     { 1440, 12.2, 33.8, "H", "Zoram'gar Outpost" },
 }
 
-local ISLAND = { [1438] = true, [1457] = true } -- Teldrassil and Darnassus: no way off on foot
+-- No way off on foot: Teldrassil and Darnassus, and Zephras Isle.
+local ISLAND = { [1438] = "teldrassil", [1457] = "teldrassil", [2521] = "zephras" }
+-- Zephras Isle may count as a land of its own; then that number will do, map or no map.
+local function landOf(map, land)
+    local isle = ISLAND[map]
+    if isle == "zephras" and land ~= 0 and land ~= 1 then return land end
+    return isle or land
+end
 
 -- The game only says which flight points you have while a flight master's map is open.
 local function myFlights(make)
@@ -258,7 +274,7 @@ end
 local function place(loc)
     local land, north, west = Way.World(loc.map, loc.x / 100, loc.y / 100)
     if land then
-        return { land = ISLAND[loc.map] and "teldrassil" or land, continent = land, north = north, west = west }
+        return { land = landOf(loc.map, land), continent = land, north = north, west = west }
     end
 end
 
@@ -286,7 +302,7 @@ local function plan(spot)
         if down then land, north, west, map = down.continent, down.north, down.west, landing.map end
     end
     if not land or not goal then return nil end
-    local start = { land = ISLAND[map] and "teldrassil" or land, north = north, west = west }
+    local start = { land = landOf(map, land), north = north, west = west }
 
     local side = UnitFactionGroup("player")
     local places, docks, rides = {}, {}, {}
@@ -297,8 +313,9 @@ local function plan(spot)
                 if not places[key] then places[key], docks[key] = place(DOCKS[key]), DOCKS[key] end
             end
             if places[a] and places[b] then
-                rides[#rides + 1] = { from = a, to = b, kind = kind, price = RIDE }
-                if not oneWay then rides[#rides + 1] = { from = b, to = a, kind = kind, price = RIDE } end
+                local price = line[6] and line[6] ~= side and RIDE + STRANGE or RIDE
+                rides[#rides + 1] = { from = a, to = b, kind = kind, price = price }
+                if not oneWay then rides[#rides + 1] = { from = b, to = a, kind = kind, price = price } end
             end
         end
     end
@@ -405,6 +422,7 @@ local STYLE = {
     walk = { color = { 0.35, 1, 0.4 }, size = 10, gap = 14 },
     boat = { color = { 0.3, 0.7, 1 }, size = 3.5, gap = 3, word = "Boat to " },
     zeppelin = { color = { 0.82, 0.5, 1 }, size = 3.5, gap = 3, word = "Zeppelin to " },
+    skyboat = { color = { 0.45, 0.9, 0.95 }, size = 3.5, gap = 3, word = "Skyboat to " },
     flight = { color = { 1, 0.6, 0.15 }, size = 3.5, gap = 3, word = "Fly to " },
 }
 local PIECES = 40 -- straight pieces in one arch
