@@ -439,11 +439,18 @@ function Prices.HasAuctions() return installed() or own() ~= nil end
 -- vendor buys are left alone.
 local REFUSED = { [21213] = true } -- Preserved Holly
 local TRADED = { [3] = true, [6] = true, [7] = true, [9] = true } -- gems, ammo, materials and recipes may have no vendor price
+local REFUSALS = 2 -- visits in a row
 function Prices.Sellable(id)
     if not id then return true end
     if REFUSED[id] then return false end
+    -- canAuction: true, or how often the game refused it. One no can be a passing thing, and
+    -- someone else's auction of it, seen by Stash, proves it is traded.
     local said = ns.db.canAuction and ns.db.canAuction[id]
-    if said ~= nil then return said end
+    if said == true then return true end
+    local mine = not theirs() and own()
+    local packed = mine and mine.list[id]
+    if packed and (today() - packed) % DAYS <= ROUGH_DAYS then return true end
+    if said == REFUSALS then return false end
     local item = Items.Info(id)
     -- Waylaid Crates, empty or full, are traded though no vendor buys them.
     if ns.Quests.IsCrate(id) or ns.Quests.IsFull(id) then return true end
@@ -457,7 +464,7 @@ local function askGame()
     for bag = 0, NUM_BAG_SLOTS or 4 do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local info = C_Container.GetContainerItemInfo(bag, slot)
-            if info and info.itemID and not info.isBound and info.quality ~= 0 then
+            if info and info.itemID and not info.isBound and not info.isLocked and info.quality ~= 0 then
                 local ok, valid = pcall(C_AuctionHouse.IsSellItemValid, ItemLocation:CreateFromBagAndSlot(bag, slot), false)
                 if ok and type(valid) == "boolean" then
                     said[info.itemID] = said[info.itemID] or valid
@@ -473,8 +480,11 @@ local function askGame()
         local class = Items.Info(id).class
         -- Worn or damaged gear is refused for now, not for good.
         if valid or (class ~= 2 and class ~= 4) then
-            if ns.db.canAuction[id] ~= valid then changed = true end
-            ns.db.canAuction[id] = valid
+            local before = ns.db.canAuction[id]
+            -- What it took once, it takes.
+            local now = (valid or before == true) and true or math.min((tonumber(before) or 0) + 1, REFUSALS)
+            if before ~= now then changed = true end
+            ns.db.canAuction[id] = now
         end
     end
     if changed then ns.Fire("PACKRAT_STORAGE") end
