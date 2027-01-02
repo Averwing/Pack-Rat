@@ -170,12 +170,14 @@ end
 
 -- Gear you don't have yet, like loot in a dungeon guide or another addon's list:
 -- is it an upgrade for you, and why, or what you'd lose by wearing it.
-local function addGear(tip, id, link)
+local function addGear(tip, id, link, other)
     if not link or not ns.Upgrades then return end
     if ns.Items.Find(id) or (ns.Items.FindInBank and ns.Items.FindInBank(id)) then return end
     local info = { itemID = id, hyperlink = link }
     local up = ns.Upgrades.Of(info)
     local rows = up and ns.Upgrades.Text(up) or ns.Upgrades.Against(info)
+    -- Another reward is the one to take.
+    if other and up and rows and rows[1] then rows[1] = { "Not the best pick", "better than what you wear, but see above", "hint" } end
     for _, line in ipairs(rows or {}) do
         local c = ADVICE[line[3]]
         if c then row(tip, line[1], line[2], c[1], c[2], c[3])
@@ -189,7 +191,8 @@ local function decorate(tip, data)
     local id = data and data.id
     if not ns.db or not id or ns.Hidden(id) then return end
     headed = false
-    local reward = tip.GetOwner and ns.QuestReward.Says(tip:GetOwner())
+    local reward, other
+    if tip.GetOwner then reward, other = ns.QuestReward.Says(tip:GetOwner()) end
     if reward then row(tip, reward, nil, 1, 0.82, 0)
     else
         local link = data.hyperlink or (tip.GetItem and select(2, tip:GetItem()))
@@ -228,7 +231,7 @@ local function decorate(tip, data)
         local compare = tip == ShoppingTooltip1 or tip == ShoppingTooltip2 or tip == ItemRefShoppingTooltip1 or tip == ItemRefShoppingTooltip2
         if not compare then
             local link = data.hyperlink or (tip.GetItem and select(2, tip:GetItem()))
-            ns.Safe(addGear, tip, id, link)
+            ns.Safe(addGear, tip, id, link, other)
         end
         local crates = ns.Quests.Fills(id)
         if crates then

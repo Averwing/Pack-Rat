@@ -84,6 +84,12 @@ end
 function Upgrades.Of(info)
     if not ns.Get("upgradeHint") or Upgrades.TooFar(Items.Info(info.itemID).reqLevel) then return nil end
     local up = judge(info)
+    -- Hardly better: to wear when it is yours anyway, else its price decides.
+    if up and up.small then
+        local item = Items.Info(info.itemID)
+        if not info.isBound and item.bind ~= 1 and (item.quality or 1) > 1 then return nil end
+        return setmetatable({ kind = "equip" }, { __index = up })
+    end
     return up and (up.guess or up.kind == "equip" or up.kind == "trade") and up or nil
 end
 
@@ -92,7 +98,9 @@ function Upgrades.Against(info)
     if not ns.Get("upgradeHint") then return nil end
     local up = judge(info)
     if not up or up.kind ~= "no" and up.kind ~= "cant" then return nil end
-    return Upgrades.Text(up)
+    local rows = Upgrades.Text(up)
+    if up.small then rows[1] = { "You could wear it", up.empty and "you have nothing in that slot" or "a little better for now", "hint" } end
+    return rows
 end
 
 local function headline(up)
@@ -405,6 +413,7 @@ function Recipes.Users(id)
     table.sort(out, function(a, b)
         if (a.me or false) ~= (b.me or false) then return a.me or false end
         if a.when ~= b.when then return a.when == "now" end
+        if (a.line == MINER) ~= (b.line == MINER) then return b.line == MINER end -- what it is made into says more
         if (a.known ~= nil) ~= (b.known ~= nil) then return a.known ~= nil end
         if a.have ~= b.have then return a.have > b.have end
         if a.name ~= b.name then return a.name < b.name end
@@ -420,15 +429,17 @@ function Recipes.Mine(id)
     local first = Recipes.Users(id)[1]
     if first and first.me then return first.trade, first.have, first end
 end
--- How many of a material are enough for all of you together: a few stacks to level with, one
--- when it is only for later. Second: how many you have. nil without a limit or a user.
+-- How many of a material are enough: a few stacks to level with, one when it is only for later.
+-- Second: how many you have. What lies with your other characters only counts when you don't
+-- level with it yourself: their ore doesn't make your bolts. nil without a limit or a user.
 function Recipes.Enough(id)
     local limit, first = ns.Get("matStacks"), Recipes.Users(id)[1]
     if limit == 0 or not first then return nil end
     local now, total = false, 0
     for _, user in ipairs(Recipes.Users(id)) do now = now or user.when == "now" end
+    local own = first.me and first.when == "now"
     for who, held in pairs(ns.Storage.Owned(id) or {}) do
-        if who == ns.Storage.Me() or ns.Storage.MySide(who) then total = total + (held.bags or 0) + (held.bank or 0) end
+        if who == ns.Storage.Me() or not own and ns.Storage.MySide(who) then total = total + (held.bags or 0) + (held.bank or 0) end
     end
     return (now and limit or 1) * math.max(Items.Info(id).stack or 1, 1), total
 end
@@ -591,7 +602,16 @@ function Recipes.ForRaid(id)
     return want and want[3] or nil
 end
 local WORTH = { [0] = "gives skill-ups", [1] = "often gives skill-ups", [2] = "rarely gives skill-ups", [3] = "no more skill-ups" }
+-- Ore becomes a bar first: what the bar makes is what you want to know.
+local BARS = { [2770] = { 2840, "Copper Bar" }, [2771] = { 3576, "Tin Bar" }, [2775] = { 2842, "Silver Bar" }, [2772] = { 3575, "Iron Bar" },
+    [2776] = { 3577, "Gold Bar" }, [3858] = { 3860, "Mithril Bar" }, [7911] = { 6037, "Truesilver Bar" }, [10620] = { 12359, "Thorium Bar" } }
 function Recipes.MakesRows(id)
+    local bar = BARS[id]
+    if bar and ns.Get("keepMine") and skill(MINER) and (skill(ENGINEER) or skill(BLACKSMITH)) then
+        local rows = Recipes.MakesRows(bar[1])
+        table.insert(rows, 1, { "Smelt it first", bar[2] .. ", at a forge" })
+        return rows
+    end
     local rows, list, stone = {}, {}, Recipes.Stone(id)
     for _, what in ipairs(recipesFor(id)) do -- the weapon stone is told about already
         if not stone or what.recipe.name ~= stone[5] and what.recipe.name ~= stone[6] then list[#list + 1] = what end

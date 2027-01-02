@@ -1,12 +1,16 @@
 # Pack Rat - Changelog
 
-## Pack Rat v1.3.6
+## Pack Rat v1.3.7
 
 ### Changed
 
-- When you've scanned the auction house this week and nobody had an item listed, Pack Rat now decides for you instead of telling you to check again. If other versions of it (like "of the Bear") sell well, it says auction it and about how much. If they're cheap, or there are none, it says vendor it. Rare items say auction it, since you set the price.
-- If a huge number of something is already listed, it warns you that yours may not sell. This starts after your next scan.
+- Every item in your bags now gets a clear answer: keep, equip, mail, auction, sell or toss. Before, some bags, materials, recipes and gear only said what they were.
+- Spare bags tell you where they're useful: an empty or smaller bag slot in your bank, or a character of yours with a smaller bag. Otherwise they say sell or auction.
+- Of the quest rewards you can pick from, the others now say which one to take instead, and why.
+- Ore says what to smelt it into and what you can make from the bars.
 
 ### Fixed
 
-- Stash counts stacks of the same item as one thing when he says how much is worth auctioning.
+- Gear for an empty slot says Equip it, even when it only has armor. It used to say "Don't equip it" or "Sell it".
+- Gear that's a little better and costs you nothing, such as a cloak with more armor, no longer says "Don't equip it".
+- Materials you're leveling a profession with no longer say auction them because your other characters have some too. Only what you have on this character counts.

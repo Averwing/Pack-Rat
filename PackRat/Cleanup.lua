@@ -75,7 +75,11 @@ local function alt(test)
     for who, char in pairs(ns.db.roster or {}) do
         local level = char.level or 0
         if who ~= me and level > 0 and not char.hidden and who:match("^Player%-(%d+)%-") == realm and ns.Storage.MySide(who)
-            and test(char, level) and (not best or level > best.level) then best = { who = who, level = level, char = char } end
+            then
+            local fits = test(char, level) -- true, or how well
+            local score = fits and (fits == true and level or fits)
+            if score and (not best or score > best.score) then best = { who = who, level = level, char = char, score = score } end
+        end
     end
     return best
 end
@@ -193,6 +197,7 @@ end
 
 -- For this many of it, the better of the auction house and a vendor: what to do, the
 -- words for it, its kind, and the same for what comes second.
+local words = {} -- item -> "keep", "use", "sell", "auction" or false, see KeepWord
 local NONE = "none were listed at your last scan, so it may not sell"
 -- Is the auction house full of it already?
 local function crowdRow(rows, link, count)
@@ -201,18 +206,19 @@ local function crowdRow(rows, link, count)
     return rows
 end
 local function bestSale(id, info, count)
+    local link = info and info.hyperlink or "item:" .. id
     local item = Items.Info(id)
     local bound = info and info.isBound or item.bind == 1 or item.bind == 4
     local pays = (item.price or 0) * count
     local can = not bound and ns.Get("auctionHint") and ns.Prices.Sellable(id)
-    local each = can and ns.Prices.AuctionID(id)
+    local each = can and (ns.Prices.Auction(link) or ns.Prices.AuctionID(id))
     local brings = each and ns.Prices.AfterCut(each * count)
     if brings and brings > 0 and (pays == 0 or ns.Prices.BeatsVendor(brings - pays, pays)) then
         return "auction", "about " .. Items.ShortMoney(brings) .. (brings < ns.Get("auctionGain") and ", not much" or " after the cut"), "auction",
             { "A vendor pays", pays > 0 and Items.ShortMoney(pays) .. ", less" or "nothing, no vendor buys it" }
     elseif brings and pays > 0 then
         return "vendor", "for " .. Items.ShortMoney(pays), "go", { "Why not auction it", brings > pays and "it brings hardly more" or "it pays no more" }
-    elseif can and ns.Prices.Missing("item:" .. id) then
+    elseif can and ns.Prices.Missing(link) then
         if pays > 0 and (item.quality or 1) < 3 then return "vendor", "for " .. Items.ShortMoney(pays), "go", { "Why not auction it", NONE } end
         return "auction", "nobody has one listed, so you set the price", "auction", { "A vendor pays", pays > 0 and Items.ShortMoney(pays) or "nothing, no vendor buys it" }
     elseif can and ns.Prices.HasAuctions() then
@@ -284,6 +290,91 @@ local function gadgetRows(id, info)
         if second then rows[3] = second end
     end
     return moreRow(rows, id)
+end
+
+-- What to do with something you have no use for: rows, with the mark for its slot. why: what it is.
+local function decide(id, info, why)
+    local item, count = Items.Info(id), held(id, info)
+    local bound = info and info.isBound or item.bind == 1 or item.bind == 4
+    local pays, many = (item.price or 0) * count, count > 1 and " (" .. count .. ")" or ""
+    local plain = (item.class == WEAPON or item.class == ARMOR) and (item.quality or 1) < 2
+    local open = not bound and not plain and ns.Get("auctionHint") and ns.Prices.Sellable(id)
+    if open and not ns.Prices.HasAuctions() then
+        return { { DO.check, "no prices yet, a scan there tells me", "hint" }, { "Why", why }, { "A vendor pays", pays > 0 and Items.ShortMoney(pays) .. " if it doesn't sell" or "nothing, no vendor buys it" } }
+    end
+    local what, words, kind, second
+    if open then what, words, kind, second = bestSale(id, info, count)
+    elseif pays > 0 then what, words, kind = "vendor", "for " .. Items.ShortMoney(pays), "go" end
+    if not what then return { { "Keep for now", why, "hint" }, { "Need the space?", "no vendor buys it, so it can only be tossed" } } end
+    local rows = { { DO[what] .. (what ~= "check" and many or ""), words, kind }, { "Why", bound and why .. ", and it's soulbound" or why } }
+    if second then rows[#rows + 1] = second end
+    if what == "auction" then crowdRow(rows, info and info.hyperlink or "item:" .. id, count) end
+    rows.mark = what == "vendor" and "sell" or what == "auction" and "auction" or nil
+    return rows
+end
+
+-- Bags, quivers and pouches that are nothing for the ones you wear: a place in your bank,
+-- a character of yours with a smaller one, or else a sale.
+local HOLDS = { [2] = { 182, "herbs" }, [3] = { 333, "enchanting materials" }, [4] = { 202, "engineering parts" }, [6] = { 186, "ore and stones" }, [7] = { 165, "leather" } }
+-- The smallest bag in these places that this one could replace; 0 for an empty place.
+local function room(slots, size)
+    local least
+    for _, place in ipairs(slots or {}) do
+        local worn = place.link and Items.Info(tonumber(tostring(place.link):match("item:(%d+)")) or 0)
+        local n = not place.link and 0 or worn.class == 1 and worn.subclass == 0 and (place.size or 0) > 0 and place.size or nil
+        if place.bought and place.container ~= Enum.BagIndex.ReagentBag and n and n < size then least = math.min(least or n, n) end
+    end
+    return least
+end
+local function spareBag(id, info)
+    local item = Items.Info(id)
+    if item.class ~= 1 and item.class ~= 11 or not item.name or item.quality == 0 or Items.IsKept(id) or ns.db.hiddenItems[id] then return nil end
+    local bound = info and info.isBound or item.bind == 1 or item.bind == 4
+    local size, needs = ns.Spotted.BagSize(id) or 0, item.reqLevel or 0
+    local _, class = UnitClass("player")
+    local function send(other, why)
+        local rows = { { "Mail it to " .. ns.Storage.ColoredName(other.who), why, "keep" } }
+        local what, words = bestSale(id, info, held(id, info))
+        if what then rows[2] = { "Or " .. DO[what]:sub(1, 1):lower() .. DO[what]:sub(2), words } end
+        rows.mark = "keep"
+        return rows
+    end
+    if item.class == 11 or item.subclass == 1 then
+        local owner, holds = item.class == 11 and "HUNTER" or "WARLOCK", item.class == 11 and "ammo" or "soul shards"
+        if class == owner then
+            return { { "Keep it if it's bigger", ("%d slots, only for %s"):format(size, holds), "hint" }, (item.price or 0) > 0 and { "If you don't want it", "a vendor pays " .. Items.ShortMoney(item.price) } or nil }
+        end
+        local other = not bound and alt(function(char, level) return char.class == owner and needs <= level + 3 end)
+        if other then return send(other, ("your %s can use it for %s"):format(owner:lower(), holds)) end
+        return decide(id, info, ("only %ss use it, for %s"):format(owner:lower(), holds))
+    elseif item.subclass ~= 0 then
+        local trade = HOLDS[item.subclass]
+        if trade and ns.Recipes.Skill(trade[1]) then
+            return { { "Keep it if you need the room", ("%d slots, only for %s"):format(size, trade[2]), "hint" }, (item.price or 0) > 0 and { "If you don't want it", "a vendor pays " .. Items.ShortMoney(item.price) } or nil }
+        end
+        local other = trade and not bound and alt(function(char) return char.skills and char.skills[trade[1]] end)
+        if other then return send(other, "it holds their " .. trade[2]) end
+        return decide(id, info, trade and "it only holds " .. trade[2] or "it only holds one kind of thing")
+    end
+    if size == 0 then return nil end
+    local me = ns.Storage.Char()
+    local bank = me and me.bank and not me.bank.doubt and room(me.bank.slots, size)
+    if bank then
+        local rows = { { "Use it in your bank", bank == 0 and "you have an empty bag slot there" or ("it's bigger than the %d slot bag there"):format(bank), "keep" } }
+        local what, words = bestSale(id, info, held(id, info))
+        if what then rows[2] = { "Or " .. DO[what]:sub(1, 1):lower() .. DO[what]:sub(2), words } end
+        rows.mark = "keep"
+        return rows
+    end
+    local other = not bound and alt(function(char, level)
+        local least = needs <= level and char.bags and room(char.bags.slots, size)
+        return least and 1000 - least
+    end)
+    if other then
+        local least = 1000 - other.score
+        return send(other, least == 0 and ("%d slots, they have an empty bag slot"):format(size) or ("%d slots, their smallest has %d"):format(size, least))
+    end
+    return decide(id, info, ("%d slots, none of your bags are smaller"):format(size))
 end
 
 local function suggestible(bag, slot, info)
@@ -363,6 +454,10 @@ local function auctionable(bag, slot, info, taken)
     local id = info.itemID
     if Items.Info(id).class == PROJECTILE and not strayAmmo(id) or spent(id) and forAlt(id) then return nil end -- you or another of yours can use it
     if ns.Quests.FillsMine(id) or forUse(id) or ns.Upgrades.Of(info) or toLearn(id, info.hyperlink) or ns.Quests.IsLibram(id) or ns.Recipes.Wanted(id, info.stackCount or 1, taken) or ns.Quests.Reputation(id) then return nil end
+    if (Items.Info(id).class == 1 or Items.Info(id).class == 11) and not biggerBag(id) then
+        local spare = spareBag(id, info)
+        if spare and spare.mark ~= "auction" then return nil end
+    end
     if ns.Quests.CanFill(id) or Items.IsKept(id) or inSet(bag, slot) or not ns.Quests.Spare(id, (info.stackCount or 1) + (taken or 0)) then return nil end
     return ns.Prices.WorthAuction(info)
 end
@@ -525,7 +620,10 @@ end
 -- Worth a try at the auction house though nobody has one listed: true, and about what it brings if known.
 function Cleanup.Try(id, info)
     local sale, _, brings = plainSale(id, info)
-    return sale == "try", brings
+    if sale == "try" then return true, brings end
+    if sale or words[id] ~= "auction" or ns.Prices.WorthAuction(info) then return false end
+    local each = ns.Prices.Auction(info.hyperlink) or ns.Prices.AuctionID(id)
+    return true, each and ns.Prices.AfterCut(each * (info.stackCount or 1)) or nil
 end
 
 -- What to take to a vendor, the most money first; and all of it together.
@@ -659,6 +757,8 @@ local function advise(id)
     if purpose then return purpose end
     local bigger = bagRows(id)
     if bigger then return bigger end
+    local spare = not ns.db.hiddenItems[id] and not verdict and spareBag(id, bag and C_Container.GetContainerItemInfo(bag, slot))
+    if spare then return spare end
     local libram = ns.Quests.Libram(id)
     if libram then
         local brings, vendor, age
@@ -946,6 +1046,12 @@ end
 -- When there is no advice: at least what kind of thing it is, so that nothing is
 -- left without a word. These rows are marked "basic" and get no mark on the slot.
 local BAG, AMMO, GEMS, QUIVER = 1, 6, 3, 11
+local function mine(id)
+    local bag, slot = Items.Find(id)
+    if not bag then bag, slot = Items.FindInBank(id) end
+    return bag and C_Container.GetContainerItemInfo(bag, slot)
+end
+local function based(rows) rows.basic = true return rows end
 local function basics(id)
     local item = Items.Info(id)
     if not item.name or not ns.Get("tipBasics") or ns.db.hiddenItems[id] or not ns.Quests.ready then return nil end
@@ -953,8 +1059,10 @@ local function basics(id)
     local price = (item.price or 0) > 0 and "a vendor pays " .. Items.ShortMoney(item.price) .. ((item.stack or 1) > 1 and " each" or "") or "no vendor buys it"
     local row
     if id == HEARTHSTONE then row = { "Keep", "it takes you home", "keep" }
-    elseif item.quality == 0 then row = { "Junk", price }
-    elseif ns.Quests.OtherClass(id) then row = { "Not for you", price }
+    elseif item.quality == 0 then
+        if (item.price or 0) <= 0 then return { { "Toss it", "junk, and no vendor buys it", "go" }, basic = true } end
+        return { { "Sell it to a vendor", "for " .. Items.ShortMoney(vendorPays(id, held(id))), "go" }, { "Why", "it's junk" }, basic = true }
+    elseif ns.Quests.OtherClass(id) then return based(decide(id, mine(id), "it isn't for your class"))
     elseif class == QUEST and ns.Quests.Again(id) then
         local rows = ns.Quests.Again(id)
         rows.basic = true
@@ -967,18 +1075,31 @@ local function basics(id)
         local bag, slot = Items.Find(id)
         if not bag then bag, slot = Items.FindInBank(id) end
         local info = bag and C_Container.GetContainerItemInfo(bag, slot)
-        return { { "No upgrade that I can see", price }, (info and info.isBound or item.bind == 1) and { "Need the space?", "it's soulbound, so only a vendor can take it" } or nil, basic = true }
+        local _, _, _, place = C_Item.GetItemInfoInstant(id)
+        if place == "INVTYPE_TABARD" or place == "INVTYPE_BODY" then
+            return { { "Keep it if you like the look", "it does nothing else", "hint" }, { "If you don't want it", price }, basic = true }
+        end
+        -- Good gear that is bound can have a use I can't see: your call, and no mark.
+        if (item.quality or 1) >= 3 and (info and info.isBound or item.bind == 1) then
+            return { { "Sell it if you need the space", price, "hint" }, { "Why", "no upgrade that I can see, and it's soulbound" }, basic = true }
+        end
+        local rows = based(decide(id, info, "no upgrade that I can see"))
+        rows.none = true
+        return rows
     elseif class == TRADE_GOODS or class == REAGENT or class == GEMS then
-        local each = item.bind ~= 1 and ns.Prices.AuctionID(id)
-        return { { "Crafting material", price }, each and { "At auction", "about " .. Items.ShortMoney(ns.Prices.AfterCut(each)) .. " each" } or nil, basic = true }
-    elseif class == RECIPE then row = { "A recipe", "not for your professions" }
-    elseif class == BAG then row = { "A spare bag", price }
-    elseif class == QUIVER then row = { "A spare quiver or pouch", price }
-    elseif class == AMMO then row = { "Ammo", "for you to shoot", "keep" }
-    elseif class == MISC and item.subclass == PETS then row = { "A pet", "yours to call", "keep" }
-    elseif class == MISC and item.subclass == MOUNTS then row = { "A mount", "yours to ride", "keep" }
-    elseif class == QUEST then row = { "A quest item", "nothing to do with it right now" }
-    else row = { "Nothing special that I know of", price } end
+        return based(decide(id, mine(id), "a crafting material you don't need"))
+    elseif class == RECIPE then return based(decide(id, mine(id), "a recipe for none of your professions"))
+    elseif class == BAG or class == QUIVER then return based(spareBag(id, mine(id)) or decide(id, mine(id), "a spare bag"))
+    elseif class == AMMO then row = { "Keep", "ammo for you to shoot", "keep" }
+    elseif class == MISC and item.subclass == PETS then row = { "Keep", "a pet, yours to call", "keep" }
+    elseif class == MISC and item.subclass == MOUNTS then row = { "Keep", "a mount, yours to ride", "keep" }
+    elseif class == QUEST then row = { "Keep for now", "a quest item, nothing to do with it yet", "hint" }
+    elseif C_Item.GetItemSpell and C_Item.GetItemSpell(id) then return { { "Keep for now", "you can use it, see the green text", "hint" }, { "If you don't want it", price }, basic = true }
+    else
+        local rows = based(decide(id, mine(id), "I know no use for it"))
+        rows.mark = nil -- not sure enough for that
+        return rows
+    end
     return { row, basic = true }
 end
 
@@ -1073,7 +1194,7 @@ function Cleanup.Advice(id)
     if (class == WEAPON or class == ARMOR) and rows[1][3] ~= "keep" and not Items.IsKept(id) and not inSet(bag, slot) then
         local against = ns.Upgrades.Against(C_Container.GetContainerItemInfo(bag, slot))
         if against then
-            if rows[1][1] == "No upgrade that I can see" then rows[1] = { "A vendor pays", rows[1][2] } end
+            if rows.none then table.remove(rows, 2) end -- said better below
             for i, row in ipairs(against) do table.insert(rows, i, row) end
         end
     end
@@ -1131,7 +1252,7 @@ function Cleanup.Advice(id)
         for _, row in ipairs(ns.Recipes.MakesRows(id)) do rows[#rows + 1] = row end
     end
     local size, least = smallBag(id)
-    if rows and size then rows[#rows + 1] = { "Too small for you", ("%d slots, your smallest bag has %d"):format(size, least) } end
+    if rows and size and rows[1][3] ~= "keep" and not (rows[2] and rows[2][1] == "Why") then rows[#rows + 1] = { "Too small for you", ("%d slots, your smallest bag has %d"):format(size, least) } end
     if rows and left then rows[#rows + 1] = { "It is gone in", left, "hint" } end
     return rows
 end
@@ -1192,7 +1313,6 @@ end
 -- oddities: gear, materials and food have marks of their own, unless the game
 -- itself calls the item in that slot a quest item.
 local OTHER = 8 -- "consumable, other" holds quest items too
-local words = {}
 for _, event in ipairs({ "PACKRAT_QUESTS", "PACKRAT_STORAGE", "PACKRAT_SETTING", "PACKRAT_KEEP", "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED",
     "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "PLAYER_LEVEL_UP" }) do ns.On(event, function() words = {} end) end
 function Cleanup.KeepWord(id, bag, slot)
@@ -1208,7 +1328,7 @@ function Cleanup.KeepWord(id, bag, slot)
         elseif item.name and item.quality ~= 0 and not useless(id) and (Items.IsKept(id) or Items.IsKey(id) or id == HEARTHSTONE
             or TOOLS[id] or item.class == PROFESSION or item.class == WEAPON and item.subclass == FISHING_POLE
             or forUse(id) and ns.Buffs.Of(id) ~= "none" or rows and rows[1] and (rows[1][3] == "keep" or not rows.basic and rows[1][1]:find("^Keep"))) then words[id] = "keep"
-        elseif item.name then words[id] = false end
+        elseif item.name then words[id] = rows and not Items.IsKept(id) and rows.mark or false end
     end
     return words[id] == "keep"
 end
@@ -1243,7 +1363,7 @@ function Cleanup.Mark(bag, slot, info)
     if (mark or sells[bag * 1000 + slot]) and vendorPays(info.itemID) > 0 and Cleanup.Room() then
         return (mark or ns.Get("vendorHint")) and "sell" or nil
     end
-    if ns.Get("vendorHint") and smallBag(info.itemID) and vendorPays(info.itemID) > 0 then return "sell" end
+    if ns.Get("vendorHint") and smallBag(info.itemID) and not spareBag(info.itemID, info) and vendorPays(info.itemID) > 0 then return "sell" end
     if mark == "best" and (ns.Get("markBest") or marksShow()) then return mark, 1 end
     if mark == "drop" and marksShow() then return mark, places[bag * 1000 + slot] end
     if Cleanup.KeepWord(info.itemID, bag, slot) then return "keep" end
@@ -1254,6 +1374,9 @@ function Cleanup.Mark(bag, slot, info)
     if sale == "try" and ns.Get("auctionHint") then return "auction" end
     if not Items.IsKept(info.itemID) and not ns.Quests.FillsMine(info.itemID) and not forUse(info.itemID) and not ns.Recipes.Wanted(info.itemID, info.stackCount or 1)
         and ns.Quests.Verdict(info.itemID) ~= "needed" and ns.Prices.VendorIsFine(info) then return "sell" end
+    -- The same as the tooltip says.
+    local word = words[info.itemID]
+    if word == "sell" and ns.Get("vendorHint") or word == "auction" and ns.Get("auctionHint") then return word end
 end
 
 function Cleanup.Visible()

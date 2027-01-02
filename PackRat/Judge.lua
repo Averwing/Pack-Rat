@@ -246,9 +246,11 @@ local function weigh(me, link, id)
         out.notes[#out.notes + 1] = "a damage spec wants a two-handed weapon or a second weapon, not a shield"
     end
     if not ns.Get("upgradeLighter") and lighter(me, id, link) then
-        out.kind = "no"
-        out.notes[#out.notes + 1] = "it's lighter armor than you can wear"
+        out.kind = "no" -- but it still beats an empty slot
+        if #out.replaces > 0 then out.notes[#out.notes + 1] = "it's lighter armor than you can wear" end
     end
+    -- Hardly better, but it costs you nothing: still worth putting on.
+    if out.kind == "no" and #out.gains > 0 and #out.losses == 0 and #out.notes == 0 then out.small, out.empty = true, #out.replaces == 0 end
     return out
 end
 
@@ -307,7 +309,7 @@ function Judge.Of(link, id)
             out.off, out.spec = true, second.name
         end
     end
-    if out.kind ~= "no" and needs > level then out.later, out.why = true, "for level " .. needs
+    if (out.kind ~= "no" or out.small) and needs > level then out.later, out.why = true, "for level " .. needs
     elseif out.kind ~= "no" and blocked then out.later, out.why = true, blocked end
     return out, true
 end
@@ -326,6 +328,7 @@ end
 function Judge.Headline(up)
     local job = up.spec and " for " .. up.spec or ""
     if up.kind == "cant" then return "You can't use it", up.why or "your character isn't allowed to", "hint" end
+    if up.small then return up.later and "Keep for later" or "Equip it", up.later and up.why or up.empty and "you have nothing in that slot" or "a little better, and you lose nothing", "keep" end
     if up.kind == "no" then return "Don't equip it", (up.gain < -0.5 and "worse" or "no better") .. job, "go" end
     if up.later then return "Keep for later", up.why, "keep" end
     if up.off then return "Keep for your other spec", "better" .. job, "keep" end
